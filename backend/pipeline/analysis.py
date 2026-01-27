@@ -1,14 +1,34 @@
 """
 LLM-powered severity analysis for error clusters.
-Determines severity, root cause, and suggested actions.
+
+Determines:
+- Severity (S1-S4)
+- Status (NEW, REGRESSION, ONGOING)
+- Root cause and impact
+- Whether to alert (suppression logic)
 """
 import os
 import logging
-from typing import List, Dict, Any, Optional
+from datetime import datetime, timedelta, timezone
+from typing import List, Dict, Any, Optional, Literal
 
 from pydantic import BaseModel, Field
 
+from schemas import PreviousErrorState
+from state import get_state_manager
+
 logger = logging.getLogger(__name__)
+
+
+# Closed ticket states (case-insensitive)
+CLOSED_STATES = [
+    "completed", "done", "closed",
+    "canceled", "cancelled",
+    "finished", "resolved", "fixed", "complete",
+    "wontfix", "won't fix", "wont do", "won't do",
+    "rejected", "declined", "duplicate",
+    "archived",
+]
 
 
 class ErrorAnalysis(BaseModel):
@@ -22,17 +42,31 @@ class ErrorAnalysis(BaseModel):
 
 class ErrorAnalyzer:
     """
-    Analyzes error clusters to determine severity and provide context.
+    Analyzes error clusters to determine severity, status, and alerting.
     
     Severity Levels:
     - S1 (Critical): Complete service outage, data loss, security breach
     - S2 (High): Major feature broken, significant user impact
     - S3 (Medium): Feature degraded, limited user impact
     - S4 (Low): Minor issue, no immediate action required
+    
+    Status:
+    - NEW: First time seeing this error, no relevant ticket
+    - REGRESSION: Error reoccurred after ticket was closed
+    - ONGOING: Continues with open ticket or seen before
+    
+    Suppression Logic:
+    - NEW → Always alert
+    - REGRESSION → Always alert
+    - ONGOING with open ticket → Suppress (don't spam)
+    - ONGOING, alerted <24h ago → Suppress
+    - S1/S2 severity → Always alert (override suppression)
+    - Muted → Suppress
     """
     
     def __init__(self):
         self.last_reasoning: Optional[str] = None
+        self.state = get_state_manager()
         self._init_llm()
     
     def _init_llm(self):
@@ -219,3 +253,181 @@ Determine severity, root cause, impact, and suggested action.""")
             "error_count": error_count,
             "affected_orgs": affected_orgs,
         }
+    
+    # =========================================================================
+    # Status Determination
+    # =========================================================================
+    
+    def determine_status(
+        self,
+        signature: str,
+        has_relevant_ticket: bool = False,
+    ) -> tuple[Literal["NEW", "REGRESSION", "ONGOING"], PreviousErrorState]:
+        """
+        Determine error status based on history and ticket state.
+        
+        Args:
+            signature: Error signature
+            has_relevant_ticket: Whether a relevant ticket was found
+            
+        Returns:
+            Tuple of (status, previous_state)
+        """
+        # Get previous state from storage
+        prev_state = self.state.get_signature(signature)
+        
+        if prev_state is None:
+            # Never seen before
+            prev_state = PreviousErrorState(signature=signature)
+            logger.info(f"[{signature[:30]}...] Status: NEW (first occurrence)")
+            return "NEW", prev_state
+        
+        # Check for regression (ticket was closed, error came back)
+        if prev_state.linear_issue_id and prev_state.linear_issue_status:
+            status_lower = prev_state.linear_issue_status.lower()
+            if status_lower in CLOSED_STATES:
+                logger.info(
+                    f"[{signature[:30]}...] Status: REGRESSION "
+                    f"(ticket {prev_state.linear_issue_id} was {prev_state.linear_issue_status})"
+                )
+                return "REGRESSION", prev_state
+        
+        # Check if we have a relevant open ticket
+        if has_relevant_ticket:
+            logger.info(f"[{signature[:30]}...] Status: ONGOING (has relevant ticket)")
+            return "ONGOING", prev_state
+        
+        # Seen before but no ticket
+        if not prev_state.last_alerted:
+            logger.info(f"[{signature[:30]}...] Status: NEW (seen but never alerted)")
+            return "NEW", prev_state
+        
+        logger.info(f"[{signature[:30]}...] Status: ONGOING (seen before)")
+        return "ONGOING", prev_state
+    
+    # =========================================================================
+    # Suppression Logic
+    # =========================================================================
+    
+    def should_alert(
+        self,
+        signature: str,
+        status: Literal["NEW", "REGRESSION", "ONGOING"],
+        severity: str,
+        has_relevant_ticket: bool,
+        prev_state: PreviousErrorState,
+    ) -> tuple[bool, Optional[str]]:
+        """
+        Determine if we should send an alert for this error.
+        
+        Args:
+            signature: Error signature
+            status: Error status (NEW, REGRESSION, ONGOING)
+            severity: Severity level (S1-S4)
+            has_relevant_ticket: Whether a relevant ticket exists
+            prev_state: Previous error state
+            
+        Returns:
+            Tuple of (should_alert, suppression_reason)
+        """
+        # 1. Check if muted
+        if self.state.is_muted(signature):
+            mute_info = self.state.get_mute_info(signature)
+            reason = f"Muted until {mute_info.get('muted_until', 'unknown')}"
+            logger.info(f"[{signature[:30]}...] Suppressed: {reason}")
+            return False, reason
+        
+        # 2. S1/S2 always alerts (override other suppression)
+        if severity in ["S1", "S2"]:
+            logger.info(f"[{signature[:30]}...] {severity} severity → always alert")
+            return True, None
+        
+        # 3. NEW errors always alert
+        if status == "NEW":
+            logger.info(f"[{signature[:30]}...] NEW status → alert")
+            return True, None
+        
+        # 4. REGRESSION always alerts
+        if status == "REGRESSION":
+            logger.info(f"[{signature[:30]}...] REGRESSION status → alert")
+            return True, None
+        
+        # 5. ONGOING with open ticket → suppress
+        if status == "ONGOING" and has_relevant_ticket:
+            reason = "Has open ticket - suppressing to avoid spam"
+            logger.info(f"[{signature[:30]}...] Suppressed: {reason}")
+            return False, reason
+        
+        # 6. Check 24h sliding window
+        if prev_state.last_alerted:
+            now = datetime.now(timezone.utc)
+            last_alerted = prev_state.last_alerted
+            
+            # Handle timezone-naive datetimes
+            if last_alerted.tzinfo is None:
+                last_alerted = last_alerted.replace(tzinfo=timezone.utc)
+            
+            time_since_alert = now - last_alerted
+            if time_since_alert < timedelta(hours=24):
+                hours_ago = time_since_alert.total_seconds() / 3600
+                reason = f"Alerted {hours_ago:.1f}h ago (within 24h window)"
+                logger.info(f"[{signature[:30]}...] Suppressed: {reason}")
+                return False, reason
+        
+        # Default: alert
+        logger.info(f"[{signature[:30]}...] No suppression rules matched → alert")
+        return True, None
+    
+    def analyze_with_status(
+        self,
+        cluster: Dict[str, Any],
+        context: Dict[str, Any],
+        has_relevant_ticket: bool = False,
+    ) -> Dict[str, Any]:
+        """
+        Full analysis including status determination and suppression.
+        
+        This is the main entry point for analysis in the enhanced pipeline.
+        
+        Args:
+            cluster: Error cluster data
+            context: Context from Airweave search
+            has_relevant_ticket: Whether a matching ticket was found
+            
+        Returns:
+            Analysis dict with status, severity, and alert decision
+        """
+        signature = cluster.get("signature", "")
+        
+        # Determine status
+        status, prev_state = self.determine_status(signature, has_relevant_ticket)
+        
+        # Run LLM/fallback analysis for severity
+        if self.llm:
+            try:
+                import asyncio
+                analysis = asyncio.get_event_loop().run_until_complete(
+                    self._llm_analyze(cluster, context)
+                )
+            except Exception as e:
+                logger.error(f"LLM analysis failed: {e}")
+                analysis = self._fallback_analysis(cluster, context)
+        else:
+            analysis = self._fallback_analysis(cluster, context)
+        
+        # Determine if we should alert
+        should_alert, suppression_reason = self.should_alert(
+            signature=signature,
+            status=status,
+            severity=analysis["severity"],
+            has_relevant_ticket=has_relevant_ticket,
+            prev_state=prev_state,
+        )
+        
+        # Add status and suppression info to analysis
+        analysis["status"] = status
+        analysis["should_alert"] = should_alert
+        analysis["suppression_reason"] = suppression_reason
+        analysis["previous_state"] = prev_state.model_dump() if prev_state else None
+        
+        return analysis

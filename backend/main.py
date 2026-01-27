@@ -1,6 +1,13 @@
 """
 FastAPI backend for the Error Monitoring Agent demo.
-Provides REST API and WebSocket for real-time pipeline visualization.
+
+This demo showcases how to build intelligent error monitoring with Airweave.
+It features:
+- Pluggable data sources (sample data by default, Sentry/Azure optional)
+- LLM-powered semantic clustering
+- Airweave context search for related code and tickets
+- Smart suppression logic (NEW/REGRESSION/ONGOING)
+- Optional Linear and Slack integrations with preview fallbacks
 """
 import asyncio
 import json
@@ -15,11 +22,15 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from samples import get_sample_errors
-from pipeline import ErrorClusterer, ContextSearcher, ErrorAnalyzer
-
-# Load environment variables
+# Load environment variables first
 load_dotenv()
+
+# Import our modules
+from config import get_config
+from state import get_state_manager
+from sources import get_data_source, get_available_sources
+from samples import get_sample_errors
+from pipeline import ErrorClusterer, ContextSearcher, ErrorAnalyzer, get_action_executor
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -326,13 +337,63 @@ async def root():
 
 
 @app.get("/api/config")
-async def get_config():
-    """Get current configuration status."""
+async def get_app_config():
+    """
+    Get current configuration status.
+    
+    Returns detailed information about:
+    - Airweave configuration
+    - LLM provider
+    - Data source (sample, azure, sentry, etc.)
+    - Integration status (Linear, Slack)
+    - State storage stats
+    """
+    config = get_config()
+    state = get_state_manager()
+    
+    # Get data source info
+    data_source = get_data_source()
+    available_sources = get_available_sources()
+    
+    # Mark active source
+    for name, info in available_sources.items():
+        info["active"] = (name == data_source.source_type)
+    
     return {
-        "airweave_configured": bool(os.getenv("AIRWEAVE_API_KEY")),
-        "openai_configured": bool(os.getenv("OPENAI_API_KEY")),
-        "anthropic_configured": bool(os.getenv("ANTHROPIC_API_KEY")),
-        "llm_provider": "anthropic" if os.getenv("ANTHROPIC_API_KEY") else "openai" if os.getenv("OPENAI_API_KEY") else None
+        # Basic status (for backwards compatibility)
+        "airweave_configured": config.airweave.is_configured,
+        "openai_configured": bool(config.llm.openai_api_key),
+        "anthropic_configured": bool(config.llm.anthropic_api_key),
+        "llm_provider": config.llm.provider,
+        
+        # Detailed configuration
+        "airweave": {
+            "configured": config.airweave.is_configured,
+            "collection_id": config.airweave.collection_id[:8] + "..." if config.airweave.collection_id else None,
+        },
+        "llm": {
+            "configured": config.llm.is_configured,
+            "provider": config.llm.provider,
+            "model": config.llm.model,
+        },
+        "data_source": {
+            "active": data_source.name,
+            "type": data_source.source_type,
+            "available": available_sources,
+        },
+        "integrations": {
+            "linear": {
+                "enabled": config.linear.enabled,
+                "configured": config.linear.is_configured,
+                "mode": "live" if config.linear.is_configured else "preview",
+            },
+            "slack": {
+                "enabled": config.slack.enabled,
+                "configured": config.slack.is_configured,
+                "mode": "live" if config.slack.is_configured else "preview",
+            },
+        },
+        "state": state.get_stats(),
     }
 
 
@@ -342,6 +403,64 @@ async def get_samples():
     return {
         "samples": get_sample_errors(include_extended=True),
         "count": len(get_sample_errors(include_extended=True))
+    }
+
+
+@app.get("/api/state")
+async def get_state():
+    """
+    Get current state storage information.
+    
+    Returns statistics and recent signatures for debugging/admin.
+    """
+    state = get_state_manager()
+    signatures = state.get_all_signatures()
+    mutes = state.get_active_mutes()
+    
+    return {
+        "stats": state.get_stats(),
+        "recent_signatures": list(signatures.keys())[-10:],  # Last 10
+        "active_mutes": list(mutes.keys()),
+    }
+
+
+class MuteRequest(BaseModel):
+    """Request to mute an error signature."""
+    signature: str
+    duration_hours: int = 24
+    reason: Optional[str] = None
+
+
+@app.post("/api/mute")
+async def mute_error(request: MuteRequest):
+    """
+    Mute an error signature for a specified duration.
+    
+    Muted errors will be suppressed and not trigger alerts.
+    """
+    state = get_state_manager()
+    state.add_mute(
+        signature=request.signature,
+        duration_hours=request.duration_hours,
+        reason=request.reason,
+    )
+    
+    return {
+        "status": "muted",
+        "signature": request.signature,
+        "duration_hours": request.duration_hours,
+    }
+
+
+@app.delete("/api/mute/{signature:path}")
+async def unmute_error(signature: str):
+    """Remove a mute for an error signature."""
+    state = get_state_manager()
+    state.remove_mute(signature)
+    
+    return {
+        "status": "unmuted",
+        "signature": signature,
     }
 
 

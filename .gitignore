@@ -34,3 +34,8 @@ htmlcov/
 *.local
 .env.local
 .env.*.local
+
+# State files (runtime data)
+backend/data/*.json
+backend/data/*.lock
+!backend/data/.gitkeep

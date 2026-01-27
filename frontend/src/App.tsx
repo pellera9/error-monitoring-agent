@@ -28,6 +28,15 @@ interface Config {
   openai_configured: boolean
   anthropic_configured: boolean
   llm_provider: string | null
+  // Enhanced config from updated backend
+  data_source?: {
+    active: string
+    type: string
+  }
+  integrations?: {
+    linear: { enabled: boolean; configured: boolean; mode: string }
+    slack: { enabled: boolean; configured: boolean; mode: string }
+  }
 }
 
 function App() {
@@ -119,6 +128,27 @@ function App() {
                   <Badge variant={config.llm_provider ? 'default' : 'outline'}>
                     {config.llm_provider ? `${config.llm_provider} ✓` : 'No LLM'}
                   </Badge>
+                  {config.data_source && (
+                    <Badge variant="secondary" className="font-normal">
+                      {config.data_source.active}
+                    </Badge>
+                  )}
+                  {config.integrations?.linear && (
+                    <Badge 
+                      variant={config.integrations.linear.mode === 'live' ? 'default' : 'outline'}
+                      className={config.integrations.linear.mode === 'preview' ? 'text-amber-600 border-amber-600' : ''}
+                    >
+                      Linear {config.integrations.linear.mode === 'live' ? '✓' : '(preview)'}
+                    </Badge>
+                  )}
+                  {config.integrations?.slack && (
+                    <Badge 
+                      variant={config.integrations.slack.mode === 'live' ? 'default' : 'outline'}
+                      className={config.integrations.slack.mode === 'preview' ? 'text-amber-600 border-amber-600' : ''}
+                    >
+                      Slack {config.integrations.slack.mode === 'live' ? '✓' : '(preview)'}
+                    </Badge>
+                  )}
                 </div>
               )}
             </div>
@@ -167,21 +197,34 @@ function App() {
         {!pipelineState && (
           <div className="mt-12 grid md:grid-cols-3 gap-6">
             <InfoCard
-              title="Semantic Clustering"
-              description="LLM groups similar errors together to reduce noise and surface actionable patterns."
+              title="Multi-Stage Clustering"
+              description="Strict + regex + LLM clustering reduces noise. 50 similar errors → 1 actionable alert."
               icon="🔗"
             />
             <InfoCard
-              title="Context Search"
-              description="Airweave finds related code, tickets, and documentation to provide rich context."
+              title="Context Enrichment"
+              description="Airweave searches your GitHub, Linear, and Notion to provide rich context for each error."
               icon="🔍"
             />
             <InfoCard
-              title="Severity Analysis"
-              description="LLM determines severity (S1-S4) with reasoning and suggested actions."
+              title="Smart Suppression"
+              description="NEW/REGRESSION alerts immediately. ONGOING errors are suppressed unless critical (S1/S2)."
               icon="📊"
             />
           </div>
+        )}
+        
+        {/* Preview mode notice */}
+        {!pipelineState && config?.integrations && (
+          (config.integrations.linear?.mode === 'preview' || config.integrations.slack?.mode === 'preview') && (
+            <div className="mt-6 p-4 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950">
+              <p className="text-sm text-amber-800 dark:text-amber-200">
+                <strong>Preview Mode:</strong> Linear and Slack integrations show what would be created without actually calling the APIs.
+                {' '}Set <code className="bg-amber-100 dark:bg-amber-900 px-1 rounded">LINEAR_ENABLED=true</code> or 
+                {' '}<code className="bg-amber-100 dark:bg-amber-900 px-1 rounded">SLACK_ENABLED=true</code> to enable real integrations.
+              </p>
+            </div>
+          )
         )}
       </main>
 

@@ -1,10 +1,19 @@
 """
-LLM-powered semantic clustering of errors.
-Groups similar errors together to reduce noise.
+Multi-stage error clustering.
+
+Groups similar errors together using a three-stage approach:
+1. Strict clustering (exact module+function+line match)
+2. Regex-based clustering (error_type+module+function)
+3. LLM semantic clustering (for remaining similar errors)
+
+This multi-stage approach reduces LLM calls while still catching
+semantically similar errors that strict matching would miss.
 """
 import os
+import re
 import logging
-from typing import List, Dict, Any, Optional
+from collections import defaultdict
+from typing import List, Dict, Any, Optional, Tuple
 
 from pydantic import BaseModel, Field
 
@@ -25,9 +34,14 @@ class ClusterSummary(BaseModel):
 
 class ErrorClusterer:
     """
-    Semantically clusters similar errors using LLM.
+    Multi-stage error clustering to reduce alert noise.
     
-    This reduces alert noise by grouping errors like:
+    Three-stage approach:
+    1. Strict: Exact module+function+line match
+    2. Regex: error_type+module+function match
+    3. LLM: Semantic similarity for remaining clusters
+    
+    This groups errors like:
     - "HTTP 429 downloading file A" + "HTTP 429 downloading file B" 
       → "Rate limiting errors during file downloads"
     """
@@ -39,21 +53,37 @@ class ErrorClusterer:
     def _init_llm(self):
         """Initialize the LLM client."""
         if os.getenv("ANTHROPIC_API_KEY"):
-            from langchain_anthropic import ChatAnthropic
-            self.llm = ChatAnthropic(model="claude-sonnet-4-20250514", temperature=0)
-            self.provider = "anthropic"
+            try:
+                from langchain_anthropic import ChatAnthropic
+                model = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
+                self.llm = ChatAnthropic(model=model, temperature=0)
+                self.provider = "anthropic"
+            except Exception as e:
+                logger.warning(f"Failed to init Anthropic: {e}")
+                self.llm = None
+                self.provider = None
         elif os.getenv("OPENAI_API_KEY"):
-            from langchain_openai import ChatOpenAI
-            self.llm = ChatOpenAI(model="gpt-4o", temperature=0)
-            self.provider = "openai"
+            try:
+                from langchain_openai import ChatOpenAI
+                model = os.getenv("OPENAI_MODEL", "gpt-4o")
+                self.llm = ChatOpenAI(model=model, temperature=0)
+                self.provider = "openai"
+            except Exception as e:
+                logger.warning(f"Failed to init OpenAI: {e}")
+                self.llm = None
+                self.provider = None
         else:
             self.llm = None
             self.provider = None
-            logger.warning("No LLM API key configured - clustering will use fallback logic")
+            logger.warning("No LLM API key configured - using multi-stage fallback only")
     
     async def cluster_errors(self, errors: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """
-        Cluster similar errors together using LLM semantic analysis.
+        Cluster similar errors together using multi-stage approach.
+        
+        Stage 1: Strict clustering (exact module+function+line)
+        Stage 2: Regex clustering (error_type+module+function)
+        Stage 3: LLM semantic clustering (remaining similar errors)
         
         Args:
             errors: List of raw error dictionaries
@@ -65,22 +95,219 @@ class ErrorClusterer:
             return []
         
         if len(errors) == 1:
-            # Single error, no clustering needed
             cluster = self._create_cluster([errors[0]])
             self.last_reasoning = "Single error - no clustering needed"
             return [cluster]
         
-        if self.llm is None:
-            # Fallback: group by module + error type
-            return self._fallback_clustering(errors)
+        reasoning_parts = []
         
-        try:
-            # Use LLM for semantic clustering
-            clusters = await self._llm_cluster(errors)
+        # Stage 1: Strict clustering
+        strict_clusters, remaining = self._strict_cluster(errors)
+        reasoning_parts.append(f"Stage 1 (strict): {len(errors)} → {len(strict_clusters)} clusters, {len(remaining)} remaining")
+        
+        # Stage 2: Regex clustering on remaining
+        if remaining:
+            regex_clusters, remaining = self._regex_cluster(remaining)
+            reasoning_parts.append(f"Stage 2 (regex): {len(regex_clusters)} clusters, {len(remaining)} remaining")
+        else:
+            regex_clusters = []
+        
+        # Stage 3: LLM semantic clustering on remaining (if > 1)
+        if len(remaining) > 1 and self.llm:
+            try:
+                llm_clusters = await self._llm_cluster(remaining)
+                reasoning_parts.append(f"Stage 3 (LLM): {len(remaining)} → {len(llm_clusters)} clusters")
+            except Exception as e:
+                logger.error(f"LLM clustering failed: {e}")
+                # Fallback: each remaining error is its own cluster
+                llm_clusters = [self._create_cluster([e]) for e in remaining]
+                reasoning_parts.append(f"Stage 3 (fallback): {len(remaining)} → {len(llm_clusters)} clusters")
+        elif remaining:
+            # No LLM, each remaining error is its own cluster
+            llm_clusters = [self._create_cluster([e]) for e in remaining]
+            reasoning_parts.append(f"Stage 3 (no LLM): {len(remaining)} individual clusters")
+        else:
+            llm_clusters = []
+        
+        # Combine all clusters
+        all_clusters = strict_clusters + regex_clusters + llm_clusters
+        
+        # Stage 4: LLM merging of similar clusters (optional)
+        if self.llm and len(all_clusters) > 3:
+            try:
+                merged = await self._merge_similar_clusters(all_clusters)
+                reasoning_parts.append(f"Stage 4 (merge): {len(all_clusters)} → {len(merged)} clusters")
+                all_clusters = merged
+            except Exception as e:
+                logger.warning(f"Cluster merging failed: {e}")
+        
+        self.last_reasoning = " | ".join(reasoning_parts)
+        logger.info(f"Clustering complete: {self.last_reasoning}")
+        
+        return all_clusters
+    
+    def _strict_cluster(self, errors: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """
+        Stage 1: Strict clustering by exact module+function+line.
+        
+        Returns:
+            Tuple of (clusters, remaining_errors)
+        """
+        groups = defaultdict(list)
+        
+        for error in errors:
+            module = error.get("module", "unknown")
+            function = error.get("function", "unknown")
+            line = error.get("line", 0)
+            
+            key = f"{module}:{function}:{line}"
+            groups[key].append(error)
+        
+        clusters = []
+        remaining = []
+        
+        for key, group_errors in groups.items():
+            if len(group_errors) >= 2:
+                # This is a valid cluster
+                cluster = self._create_cluster(group_errors)
+                clusters.append(cluster)
+            else:
+                # Single error, keep for next stage
+                remaining.extend(group_errors)
+        
+        return clusters, remaining
+    
+    def _regex_cluster(self, errors: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """
+        Stage 2: Regex-based clustering by error_type+module+function.
+        
+        Returns:
+            Tuple of (clusters, remaining_errors)
+        """
+        groups = defaultdict(list)
+        
+        for error in errors:
+            module = error.get("module", "unknown")
+            function = error.get("function", "unknown")
+            error_type = self._extract_error_type(error.get("message", ""))
+            
+            key = f"{error_type}:{module}:{function}"
+            groups[key].append(error)
+        
+        clusters = []
+        remaining = []
+        
+        for key, group_errors in groups.items():
+            if len(group_errors) >= 2:
+                cluster = self._create_cluster(group_errors)
+                clusters.append(cluster)
+            else:
+                remaining.extend(group_errors)
+        
+        return clusters, remaining
+    
+    def _extract_error_type(self, message: str) -> str:
+        """Extract error type from message using regex patterns."""
+        # HTTP errors
+        http_match = re.search(r'HTTP\s*(\d{3})', message)
+        if http_match:
+            return f"HTTP_{http_match.group(1)}"
+        
+        # Common error types
+        patterns = [
+            (r'(Timeout|TimeoutError)', "Timeout"),
+            (r'(Connection|ConnectionError|ConnectionRefused)', "Connection"),
+            (r'(RateLimit|429|rate.?limit)', "RateLimit"),
+            (r'(Auth|Unauthorized|401|403)', "Auth"),
+            (r'(NotFound|404)', "NotFound"),
+            (r'(ValueError)', "ValueError"),
+            (r'(TypeError)', "TypeError"),
+            (r'(KeyError)', "KeyError"),
+            (r'(Memory|OOM|OutOfMemory)', "Memory"),
+            (r'(Parse|ParseError|JSON)', "Parse"),
+        ]
+        
+        for pattern, error_type in patterns:
+            if re.search(pattern, message, re.IGNORECASE):
+                return error_type
+        
+        # Fallback: first word
+        first_word = message.split()[0] if message else "Unknown"
+        return first_word[:20]
+    
+    async def _merge_similar_clusters(self, clusters: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """
+        Use LLM to merge semantically similar clusters.
+        
+        This catches cases where Stage 1+2 created separate clusters
+        that are actually the same underlying issue.
+        """
+        if len(clusters) <= 1:
             return clusters
-        except Exception as e:
-            logger.error(f"LLM clustering failed: {e}", exc_info=True)
-            return self._fallback_clustering(errors)
+        
+        from langchain_core.prompts import ChatPromptTemplate
+        from langchain_core.output_parsers import JsonOutputParser
+        
+        # Build cluster descriptions
+        cluster_descs = []
+        for idx, cluster in enumerate(clusters):
+            sig = cluster.get("signature", "Unknown")
+            count = cluster.get("error_count", 1)
+            sample = cluster.get("sample_messages", cluster.get("errors", [{}]))[0]
+            if isinstance(sample, dict):
+                sample = sample.get("message", "")[:100]
+            else:
+                sample = str(sample)[:100]
+            
+            cluster_descs.append(f"{idx}. [{count} errors] {sig}\n   Sample: {sample}")
+        
+        prompt = ChatPromptTemplate.from_messages([
+            ("system", """You are merging error clusters that represent the SAME underlying issue.
+
+Only merge clusters if they are CLEARLY the same root cause. When in doubt, don't merge.
+
+Examples to MERGE:
+- "HTTP 429 in sync_worker" + "Rate limit errors in sync" → Same issue
+- "DB timeout in api" + "Database connection timeout" → Same issue
+
+Examples NOT to merge:
+- "HTTP 429 rate limit" + "HTTP 500 server error" → Different errors
+- "Timeout in sync" + "Timeout in auth" → Different modules
+
+Return JSON: {{"groups": [[0, 2], [1], [3, 4, 5]], "reasoning": "..."}}
+Each group contains cluster indices that should be merged."""),
+            ("user", "Merge these clusters:\n\n{clusters}")
+        ])
+        
+        parser = JsonOutputParser()
+        chain = prompt | self.llm | parser
+        
+        result = await chain.ainvoke({"clusters": "\n".join(cluster_descs)})
+        
+        # Build merged clusters
+        merged = []
+        for group in result.get("groups", []):
+            if len(group) == 1:
+                merged.append(clusters[group[0]])
+            else:
+                # Merge multiple clusters
+                all_errors = []
+                original_sigs = []
+                for idx in group:
+                    if idx < len(clusters):
+                        c = clusters[idx]
+                        all_errors.extend(c.get("errors", []))
+                        original_sigs.append(c.get("signature", ""))
+                
+                if all_errors:
+                    new_cluster = self._create_cluster(all_errors)
+                    # Generate merged signature
+                    new_cluster["signature"] = await self._generate_signature(all_errors)
+                    new_cluster["merged_count"] = len(group)
+                    new_cluster["original_signatures"] = original_sigs
+                    merged.append(new_cluster)
+        
+        return merged
     
     async def _llm_cluster(self, errors: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Use LLM to semantically cluster errors."""
@@ -229,13 +456,34 @@ Good examples:
         if signature is None:
             signature = self._extract_signature(errors[0])
         
+        # Collect unique sample messages (up to 5)
+        sample_messages = []
+        seen_msgs = set()
+        for e in errors:
+            msg = e.get("message", "")[:300]
+            if msg and msg not in seen_msgs:
+                sample_messages.append(msg)
+                seen_msgs.add(msg)
+                if len(sample_messages) >= 5:
+                    break
+        
+        # Get primary error info from first error
+        primary = errors[0]
+        
         return {
             "signature": signature,
             "error_count": len(errors),
             "errors": errors,
-            "affected_orgs": list(set(e.get("org_name", "Unknown") for e in errors)),
+            "affected_orgs": list(set(e.get("org_name", "Unknown") for e in errors if e.get("org_name"))),
+            "org_count": len(set(e.get("org_id") or e.get("org_name", "Unknown") for e in errors)),
             "modules": list(set(e.get("module", "unknown") for e in errors)),
-            "sample_message": errors[0].get("message", "")[:200],
+            "module": primary.get("module"),
+            "function": primary.get("function"),
+            "container": primary.get("container"),
+            "error_type": self._extract_error_type(primary.get("message", "")),
+            "sample_messages": sample_messages,
+            "merged_count": 0,
+            "original_signatures": [],
         }
     
     def _fallback_clustering(self, errors: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
