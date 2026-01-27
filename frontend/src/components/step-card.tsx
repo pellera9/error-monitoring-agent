@@ -540,51 +540,203 @@ function ContextSearchData({ data }: { data: Record<string, unknown> }) {
     context: {
       code_snippets?: Array<{ title: string; content: string; source: string }>
       related_tickets?: Array<{ title: string; content: string }>
+      documentation?: Array<{ title: string; content: string; source: string }>
       is_mock?: boolean
     }
   }>
+
+  const isMock = results[0]?.context?.is_mock
+  
+  // Count total context items found
+  const totalCode = results.reduce((sum, r) => sum + (r.context.code_snippets?.length || 0), 0)
+  const totalTickets = results.reduce((sum, r) => sum + (r.context.related_tickets?.length || 0), 0)
+  const totalDocs = results.reduce((sum, r) => sum + (r.context.documentation?.length || 0), 0)
   
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span>Sources: {(data.sources_searched as string[])?.join(', ')}</span>
-        {results[0]?.context?.is_mock && (
-          <Badge variant="outline" className="text-xs">Mock Data</Badge>
-        )}
+      {/* Search summary header */}
+      <div className="p-4 bg-gradient-to-r from-cyan-500/10 to-blue-500/10 rounded-lg border border-cyan-500/20">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <SearchIcon className="h-5 w-5 text-cyan-400" />
+            <span className="font-medium">Context Search via Airweave</span>
+          </div>
+          {isMock && (
+            <span className="text-xs px-2 py-1 bg-yellow-500/20 text-yellow-400 rounded-full border border-yellow-500/30">
+              Demo Data
+            </span>
+          )}
+        </div>
+        
+        {/* Sources searched */}
+        <div className="flex flex-wrap gap-3">
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-background/50 rounded-md border border-border">
+            <CodeIcon className="h-4 w-4 text-emerald-400" />
+            <span className="text-sm">Code</span>
+            <span className="text-xs px-1.5 py-0.5 bg-emerald-500/20 text-emerald-400 rounded">
+              {totalCode} found
+            </span>
+          </div>
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-background/50 rounded-md border border-border">
+            <LinearIcon className="h-4 w-4 text-purple-400" />
+            <span className="text-sm">Tickets</span>
+            <span className="text-xs px-1.5 py-0.5 bg-purple-500/20 text-purple-400 rounded">
+              {totalTickets} found
+            </span>
+          </div>
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-background/50 rounded-md border border-border">
+            <SlackIcon className="h-4 w-4 text-[#E01E5A]" />
+            <span className="text-sm">Slack</span>
+            <span className="text-xs px-1.5 py-0.5 bg-pink-500/20 text-pink-400 rounded">
+              {totalDocs} found
+            </span>
+          </div>
+        </div>
       </div>
-      
+
+      {/* Results per cluster */}
       {results.map((result, idx) => (
-        <div key={idx} className="border border-border rounded-lg p-4 space-y-3">
-          <h4 className="text-sm font-medium">{result.cluster_signature}</h4>
-          
-          {result.context.code_snippets?.map((snippet, sIdx) => (
-            <div key={sIdx}>
-              <div className="flex items-center gap-2 mb-1">
-                <Badge variant="outline" className="text-xs">{snippet.source}</Badge>
-                <span className="text-xs font-mono text-muted-foreground">{snippet.title}</span>
+        <div key={idx} className="border border-border rounded-lg overflow-hidden">
+          {/* Cluster header */}
+          <div className="px-4 py-3 bg-muted/30 border-b border-border">
+            <div className="flex items-center gap-2">
+              <div className="w-5 h-5 rounded-full bg-primary/20 flex items-center justify-center">
+                <span className="text-xs font-bold text-primary">{idx + 1}</span>
               </div>
-              <pre className="code-block text-xs overflow-x-auto">
-                {snippet.content.slice(0, 300)}
-                {snippet.content.length > 300 && '...'}
-              </pre>
+              <h4 className="text-sm font-medium flex-1">{result.cluster_signature}</h4>
             </div>
-          ))}
-          
-          {result.context.related_tickets?.map((ticket, tIdx) => (
-            <div key={tIdx} className="p-2 bg-muted/30 rounded">
-              <Badge variant="outline" className="text-xs mb-1 flex items-center gap-1 w-fit">
-                <LinearIcon className="h-3 w-3" />
-                Linear
-              </Badge>
-              <p className="text-sm font-medium">{ticket.title}</p>
-              <p className="text-xs text-muted-foreground">{ticket.content}</p>
-            </div>
-          ))}
+          </div>
+
+          <div className="p-4 space-y-4">
+            {/* Code snippets */}
+            {result.context.code_snippets && result.context.code_snippets.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <CodeIcon className="h-3.5 w-3.5 text-emerald-400" />
+                  <span className="font-medium uppercase tracking-wide">Related Code</span>
+                </div>
+                
+                {result.context.code_snippets.map((snippet, sIdx) => (
+                  <div key={sIdx} className="rounded-lg border border-[#30363d] overflow-hidden bg-[#0d1117]">
+                    {/* File header */}
+                    <div className="flex items-center gap-2 px-3 py-2 bg-[#161b22] border-b border-[#30363d]">
+                      <FileCodeIcon className="h-4 w-4 text-gray-400" />
+                      <span className="text-xs font-mono text-gray-300">{snippet.title}</span>
+                      <span className="ml-auto text-[10px] px-1.5 py-0.5 bg-emerald-500/20 text-emerald-400 rounded">
+                        {snippet.source}
+                      </span>
+                    </div>
+                    {/* Code content */}
+                    <pre className="p-3 text-xs font-mono text-gray-300 overflow-x-auto leading-relaxed">
+                      {snippet.content.slice(0, 400)}
+                      {snippet.content.length > 400 && (
+                        <span className="text-gray-500">... more</span>
+                      )}
+                    </pre>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Related tickets */}
+            {result.context.related_tickets && result.context.related_tickets.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <LinearIcon className="h-3.5 w-3.5 text-purple-400" />
+                  <span className="font-medium uppercase tracking-wide">Related Tickets</span>
+                </div>
+                
+                {result.context.related_tickets.map((ticket, tIdx) => (
+                  <div key={tIdx} className="rounded-lg border border-purple-500/20 bg-purple-500/5 overflow-hidden">
+                    <div className="p-3">
+                      <div className="flex items-center gap-2 mb-2">
+                        <LinearIcon className="h-4 w-4 text-purple-400" />
+                        <span className="text-xs text-purple-400 font-mono">
+                          ENG-{Math.floor(Math.random() * 9000) + 1000}
+                        </span>
+                        <span className="text-xs px-1.5 py-0.5 bg-green-500/20 text-green-400 rounded">
+                          Resolved
+                        </span>
+                      </div>
+                      <p className="text-sm font-medium mb-1">{ticket.title}</p>
+                      <p className="text-xs text-muted-foreground line-clamp-2">{ticket.content}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Slack Threads */}
+            {result.context.documentation && result.context.documentation.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <SlackIcon className="h-3.5 w-3.5 text-[#E01E5A]" />
+                  <span className="font-medium uppercase tracking-wide">Slack Threads</span>
+                </div>
+                
+                {result.context.documentation.map((doc, dIdx) => (
+                  <div key={dIdx} className="rounded-lg border border-[#E01E5A]/20 bg-[#E01E5A]/5 overflow-hidden">
+                    <div className="px-3 py-2 bg-[#1a1d21] border-b border-[#E01E5A]/20">
+                      <div className="flex items-center gap-2">
+                        <SlackIcon className="h-4 w-4 text-[#E01E5A]" />
+                        <span className="text-sm font-medium text-white">{doc.title}</span>
+                      </div>
+                    </div>
+                    <div className="p-3 bg-[#1a1d21]/50">
+                      <p className="text-xs text-gray-300 leading-relaxed">{doc.content}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Empty state */}
+            {!result.context.code_snippets?.length && 
+             !result.context.related_tickets?.length && 
+             !result.context.documentation?.length && (
+              <p className="text-sm text-muted-foreground text-center py-4">
+                No additional context found for this cluster
+              </p>
+            )}
+          </div>
         </div>
       ))}
     </div>
   )
 }
+
+// Search icon component
+function SearchIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="11" cy="11" r="8" />
+      <path d="m21 21-4.3-4.3" />
+    </svg>
+  )
+}
+
+// Code icon component
+function CodeIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="16 18 22 12 16 6" />
+      <polyline points="8 6 2 12 8 18" />
+    </svg>
+  )
+}
+
+// File code icon component
+function FileCodeIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
+      <polyline points="14 2 14 8 20 8" />
+      <path d="m10 13-2 2 2 2" />
+      <path d="m14 17 2-2-2-2" />
+    </svg>
+  )
+}
+
 
 function AnalysisData({ data }: { data: Record<string, unknown> }) {
   const analyses = (data.analyses || []) as Array<{

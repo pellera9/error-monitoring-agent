@@ -71,14 +71,29 @@ class ErrorAnalyzer:
     
     def _init_llm(self):
         """Initialize the LLM client."""
-        if os.getenv("ANTHROPIC_API_KEY"):
-            from langchain_anthropic import ChatAnthropic
-            self.llm = ChatAnthropic(model="claude-sonnet-4-20250514", temperature=0)
-            self.provider = "anthropic"
-        elif os.getenv("OPENAI_API_KEY"):
-            from langchain_openai import ChatOpenAI
-            self.llm = ChatOpenAI(model="gpt-4o", temperature=0)
-            self.provider = "openai"
+        anthropic_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+        openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+        
+        if anthropic_key and len(anthropic_key) > 10:  # Valid keys are much longer
+            try:
+                from langchain_anthropic import ChatAnthropic
+                self.llm = ChatAnthropic(model="claude-sonnet-4-20250514", temperature=0)
+                self.provider = "anthropic"
+                logger.info("Using Anthropic for LLM analysis")
+            except Exception as e:
+                logger.warning(f"Failed to initialize Anthropic: {e}")
+                self.llm = None
+                self.provider = None
+        elif openai_key and len(openai_key) > 10:  # Valid keys are much longer
+            try:
+                from langchain_openai import ChatOpenAI
+                self.llm = ChatOpenAI(model="gpt-4o", temperature=0)
+                self.provider = "openai"
+                logger.info("Using OpenAI for LLM analysis")
+            except Exception as e:
+                logger.warning(f"Failed to initialize OpenAI: {e}")
+                self.llm = None
+                self.provider = None
         else:
             self.llm = None
             self.provider = None

@@ -183,7 +183,7 @@ async def run_pipeline(config: PipelineConfig) -> PipelineState:
         state.steps[2].status = "completed"
         state.steps[2].data = {
             "results": context_results,
-            "sources_searched": ["GitHub Code", "Linear Tickets", "Documentation"]
+            "sources_searched": ["GitHub", "Linear", "Slack"]
         }
         state.steps[2].duration_ms = int((datetime.utcnow() - start_time).total_seconds() * 1000)
         

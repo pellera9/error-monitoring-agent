@@ -52,22 +52,27 @@ class ErrorClusterer:
     
     def _init_llm(self):
         """Initialize the LLM client."""
-        if os.getenv("ANTHROPIC_API_KEY"):
+        anthropic_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+        openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+        
+        if anthropic_key and len(anthropic_key) > 10:  # Valid keys are much longer
             try:
                 from langchain_anthropic import ChatAnthropic
                 model = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
                 self.llm = ChatAnthropic(model=model, temperature=0)
                 self.provider = "anthropic"
+                logger.info("Using Anthropic for clustering")
             except Exception as e:
                 logger.warning(f"Failed to init Anthropic: {e}")
                 self.llm = None
                 self.provider = None
-        elif os.getenv("OPENAI_API_KEY"):
+        elif openai_key and len(openai_key) > 10:  # Valid keys are much longer
             try:
                 from langchain_openai import ChatOpenAI
                 model = os.getenv("OPENAI_MODEL", "gpt-4o")
                 self.llm = ChatOpenAI(model=model, temperature=0)
                 self.provider = "openai"
+                logger.info("Using OpenAI for clustering")
             except Exception as e:
                 logger.warning(f"Failed to init OpenAI: {e}")
                 self.llm = None
