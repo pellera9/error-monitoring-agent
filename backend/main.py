@@ -141,16 +141,20 @@ async def run_pipeline(config: PipelineConfig) -> PipelineState:
         else:
             errors = config.custom_errors or []
         
-        state.steps[0].status = "completed"
+        # Set data while still running so UI can show it expanding
         state.steps[0].data = {
             "error_count": len(errors),
             "errors": errors,
             "orgs_affected": list(set(e.get("org_name", "Unknown") for e in errors))
         }
+        await manager.broadcast({"type": "step_data_ready", "step_id": "raw-errors", "state": state.model_dump()})
+        await asyncio.sleep(1.5)  # Pause so users can see the data
+        
+        state.steps[0].status = "completed"
         state.steps[0].duration_ms = int((datetime.utcnow() - start_time).total_seconds() * 1000)
         
         await manager.broadcast({"type": "step_completed", "step_id": "raw-errors", "state": state.model_dump()})
-        await asyncio.sleep(0.5)  # Brief pause for visual effect
+        await asyncio.sleep(0.3)  # Brief pause before next step
         
         # Step 2: Semantic Clustering
         state.current_step = 1
@@ -160,13 +164,17 @@ async def run_pipeline(config: PipelineConfig) -> PipelineState:
         start_time = datetime.utcnow()
         clusters = await clusterer.cluster_errors(errors)
         
-        state.steps[1].status = "completed"
+        # Set data while still running so UI can show it expanding
         state.steps[1].data = {
             "cluster_count": len(clusters),
             "clusters": clusters,
             "reduction": f"{len(errors)} errors → {len(clusters)} clusters"
         }
         state.steps[1].reasoning = clusterer.last_reasoning
+        await manager.broadcast({"type": "step_data_ready", "step_id": "clustering", "state": state.model_dump()})
+        await asyncio.sleep(1.5)  # Pause so users can see the data
+        
+        state.steps[1].status = "completed"
         state.steps[1].duration_ms = int((datetime.utcnow() - start_time).total_seconds() * 1000)
         
         await manager.broadcast({"type": "step_completed", "step_id": "clustering", "state": state.model_dump()})
@@ -180,11 +188,15 @@ async def run_pipeline(config: PipelineConfig) -> PipelineState:
         start_time = datetime.utcnow()
         context_results = await searcher.search_context(clusters)
         
-        state.steps[2].status = "completed"
+        # Set data while still running so UI can show it expanding
         state.steps[2].data = {
             "results": context_results,
             "sources_searched": ["GitHub", "Linear", "Slack"]
         }
+        await manager.broadcast({"type": "step_data_ready", "step_id": "context-search", "state": state.model_dump()})
+        await asyncio.sleep(1.5)  # Pause so users can see the data
+        
+        state.steps[2].status = "completed"
         state.steps[2].duration_ms = int((datetime.utcnow() - start_time).total_seconds() * 1000)
         
         await manager.broadcast({"type": "step_completed", "step_id": "context-search", "state": state.model_dump()})
@@ -198,11 +210,15 @@ async def run_pipeline(config: PipelineConfig) -> PipelineState:
         start_time = datetime.utcnow()
         analysis_results = await analyzer.analyze_errors(clusters, context_results)
         
-        state.steps[3].status = "completed"
+        # Set data while still running so UI can show it expanding
         state.steps[3].data = {
             "analyses": analysis_results
         }
         state.steps[3].reasoning = analyzer.last_reasoning
+        await manager.broadcast({"type": "step_data_ready", "step_id": "analysis", "state": state.model_dump()})
+        await asyncio.sleep(1.5)  # Pause so users can see the data
+        
+        state.steps[3].status = "completed"
         state.steps[3].duration_ms = int((datetime.utcnow() - start_time).total_seconds() * 1000)
         
         await manager.broadcast({"type": "step_completed", "step_id": "analysis", "state": state.model_dump()})
@@ -229,11 +245,15 @@ async def run_pipeline(config: PipelineConfig) -> PipelineState:
             }
             alerts.append(alert)
         
-        state.steps[4].status = "completed"
+        # Set data while still running so UI can show it expanding
         state.steps[4].data = {
             "alerts": alerts,
             "total_alerts": len(alerts)
         }
+        await manager.broadcast({"type": "step_data_ready", "step_id": "alert-preview", "state": state.model_dump()})
+        await asyncio.sleep(0.5)  # Brief pause before completing (this stays open)
+        
+        state.steps[4].status = "completed"
         state.steps[4].duration_ms = int((datetime.utcnow() - start_time).total_seconds() * 1000)
         
         await manager.broadcast({"type": "step_completed", "step_id": "alert-preview", "state": state.model_dump()})

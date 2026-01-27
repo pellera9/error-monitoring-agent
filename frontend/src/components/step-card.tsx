@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { ChevronDown, ChevronRight, Check, Loader2, Clock, AlertCircle } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -15,10 +15,44 @@ interface StepCardProps {
     duration_ms?: number
   }
   isActive: boolean
+  autoExpand?: boolean  // Whether to auto-expand when running
+  forceOpen?: boolean   // Force the card to stay open
+  autoCollapse?: boolean // Whether to auto-collapse when completed
 }
 
-export function StepCard({ step, isActive }: StepCardProps) {
+export function StepCard({ step, isActive, autoExpand = false, forceOpen = false, autoCollapse = false }: StepCardProps) {
   const [isOpen, setIsOpen] = useState(false)
+  const [wasAutoExpanded, setWasAutoExpanded] = useState(false)
+
+  // Auto-expand when step starts running (if autoExpand is enabled)
+  useEffect(() => {
+    if (autoExpand && step.status === 'running' && step.data && !wasAutoExpanded) {
+      setIsOpen(true)
+      setWasAutoExpanded(true)
+    }
+  }, [autoExpand, step.status, step.data, wasAutoExpanded])
+
+  // Auto-collapse when step completes (if autoCollapse is enabled and not forceOpen)
+  useEffect(() => {
+    if (autoCollapse && step.status === 'completed' && wasAutoExpanded && !forceOpen) {
+      setIsOpen(false)
+    }
+  }, [autoCollapse, step.status, wasAutoExpanded, forceOpen])
+
+  // Handle forceOpen (for the final step)
+  useEffect(() => {
+    if (forceOpen && step.data) {
+      setIsOpen(true)
+    }
+  }, [forceOpen, step.data])
+
+  // Reset wasAutoExpanded when pipeline restarts (step goes back to pending)
+  useEffect(() => {
+    if (step.status === 'pending') {
+      setWasAutoExpanded(false)
+      setIsOpen(false)
+    }
+  }, [step.status])
 
   const statusIcon = {
     pending: <Clock className="h-4 w-4 text-muted-foreground" />,
@@ -70,32 +104,34 @@ export function StepCard({ step, isActive }: StepCardProps) {
         </CardHeader>
 
         <CollapsibleContent>
-          <CardContent>
-            {step.data && (
-              <div className="space-y-4">
-                {/* Step-specific content rendering */}
-                <StepDataRenderer stepId={step.id} data={step.data} />
-                
-                {/* Reasoning section */}
-                {step.reasoning && (
-                  <div className="mt-4 pt-4 border-t border-border">
-                    <div className="rounded-lg border border-purple-500/20 bg-gradient-to-br from-purple-500/5 to-blue-500/5 overflow-hidden">
-                      {/* Header */}
-                      <div className="flex items-center gap-2 px-3 py-2 bg-purple-500/10 border-b border-purple-500/20">
-                        <SparklesIcon className="h-4 w-4 text-purple-400" />
-                        <span className="text-xs font-medium text-purple-300">AI Reasoning</span>
-                      </div>
-                      {/* Content */}
-                      <div className="p-3">
-                        <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">
-                          {step.reasoning}
-                        </p>
+          <CardContent className="p-0">
+            <div className="max-h-[50vh] overflow-y-auto p-6 pt-0">
+              {step.data && (
+                <div className="space-y-4">
+                  {/* Step-specific content rendering */}
+                  <StepDataRenderer stepId={step.id} data={step.data} />
+                  
+                  {/* Reasoning section */}
+                  {step.reasoning && (
+                    <div className="mt-4 pt-4 border-t border-border">
+                      <div className="rounded-lg border border-purple-500/20 bg-gradient-to-br from-purple-500/5 to-blue-500/5 overflow-hidden">
+                        {/* Header */}
+                        <div className="flex items-center gap-2 px-3 py-2 bg-purple-500/10 border-b border-purple-500/20">
+                          <SparklesIcon className="h-4 w-4 text-purple-400" />
+                          <span className="text-xs font-medium text-purple-300">AI Reasoning</span>
+                        </div>
+                        {/* Content */}
+                        <div className="p-3">
+                          <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">
+                            {step.reasoning}
+                          </p>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                )}
-              </div>
-            )}
+                  )}
+                </div>
+              )}
+            </div>
           </CardContent>
         </CollapsibleContent>
       </Collapsible>
@@ -162,10 +198,13 @@ function RawErrorsData({ data }: { data: Record<string, unknown> }) {
     DEBUG: 'bg-gray-500/20 border-gray-500/30',
   }
   
+  // Stagger class helper
+  const getStaggerClass = (idx: number) => `stagger-${Math.min(idx + 1, 10)}`
+  
   return (
     <div className="space-y-3">
       {/* Stats bar */}
-      <div className="flex items-center gap-3 p-3 bg-muted/30 rounded-lg">
+      <div className="flex items-center gap-3 p-3 bg-muted/30 rounded-lg animate-fade-in">
         <div className="flex items-center gap-6">
           <div className="flex items-center gap-2">
             <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
@@ -188,7 +227,7 @@ function RawErrorsData({ data }: { data: Record<string, unknown> }) {
       </div>
 
       {/* Log viewer style container */}
-      <div className="bg-[#0d1117] rounded-lg border border-[#30363d] overflow-hidden font-mono text-[12px]">
+      <div className="bg-[#0d1117] rounded-lg border border-[#30363d] overflow-hidden font-mono text-[12px] animate-fade-in stagger-1">
         {/* Header bar */}
         <div className="flex items-center gap-2 px-3 py-2 bg-[#161b22] border-b border-[#30363d] text-gray-400">
           <TerminalIcon className="h-3.5 w-3.5" />
@@ -203,6 +242,8 @@ function RawErrorsData({ data }: { data: Record<string, unknown> }) {
               key={error.id || idx} 
               className={cn(
                 "flex items-start gap-3 px-3 py-2 border-b border-[#21262d] hover:bg-[#161b22] transition-colors",
+                "animate-fade-in",
+                getStaggerClass(idx + 2),
                 idx === 0 && "bg-[#161b22]"
               )}
             >
@@ -365,10 +406,13 @@ function ClusteringData({ data }: { data: Record<string, unknown> }) {
     { bg: 'bg-pink-500/20', border: 'border-pink-500/40', text: 'text-pink-400', bar: 'bg-pink-500' },
   ]
   
+  // Stagger class helper
+  const getStaggerClass = (idx: number) => `stagger-${Math.min(idx + 1, 10)}`
+  
   return (
     <div className="space-y-4">
       {/* Reduction visualization */}
-      <div className="p-4 bg-gradient-to-r from-muted/50 to-muted/20 rounded-lg border border-border">
+      <div className="p-4 bg-gradient-to-r from-muted/50 to-muted/20 rounded-lg border border-border animate-fade-in">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
             {/* Before */}
@@ -406,7 +450,7 @@ function ClusteringData({ data }: { data: Record<string, unknown> }) {
       </div>
 
       {/* Clusters list */}
-      <div className="space-y-3">
+      <div className="space-y-3 animate-fade-in stagger-1">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <span className="font-medium">Identified Clusters</span>
           <span className="text-xs px-1.5 py-0.5 bg-muted rounded">{clusters.length}</span>
@@ -420,7 +464,8 @@ function ClusteringData({ data }: { data: Record<string, unknown> }) {
             <div 
               key={idx} 
               className={cn(
-                "rounded-lg border overflow-hidden",
+                "rounded-lg border overflow-hidden animate-fade-in",
+                getStaggerClass(idx + 2),
                 colors.border,
                 colors.bg
               )}
@@ -552,10 +597,13 @@ function ContextSearchData({ data }: { data: Record<string, unknown> }) {
   const totalTickets = results.reduce((sum, r) => sum + (r.context.related_tickets?.length || 0), 0)
   const totalDocs = results.reduce((sum, r) => sum + (r.context.documentation?.length || 0), 0)
   
+  // Stagger class helper
+  const getStaggerClass = (idx: number) => `stagger-${Math.min(idx + 1, 10)}`
+  
   return (
     <div className="space-y-4">
       {/* Search summary header */}
-      <div className="p-4 bg-gradient-to-r from-cyan-500/10 to-blue-500/10 rounded-lg border border-cyan-500/20">
+      <div className="p-4 bg-gradient-to-r from-cyan-500/10 to-blue-500/10 rounded-lg border border-cyan-500/20 animate-fade-in">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <SearchIcon className="h-5 w-5 text-cyan-400" />
@@ -570,21 +618,21 @@ function ContextSearchData({ data }: { data: Record<string, unknown> }) {
         
         {/* Sources searched */}
         <div className="flex flex-wrap gap-3">
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-background/50 rounded-md border border-border">
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-background/50 rounded-md border border-border animate-fade-in stagger-1">
             <CodeIcon className="h-4 w-4 text-emerald-400" />
             <span className="text-sm">Code</span>
             <span className="text-xs px-1.5 py-0.5 bg-emerald-500/20 text-emerald-400 rounded">
               {totalCode} found
             </span>
           </div>
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-background/50 rounded-md border border-border">
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-background/50 rounded-md border border-border animate-fade-in stagger-2">
             <LinearIcon className="h-4 w-4 text-purple-400" />
             <span className="text-sm">Tickets</span>
             <span className="text-xs px-1.5 py-0.5 bg-purple-500/20 text-purple-400 rounded">
               {totalTickets} found
             </span>
           </div>
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-background/50 rounded-md border border-border">
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-background/50 rounded-md border border-border animate-fade-in stagger-3">
             <SlackIcon className="h-4 w-4 text-[#E01E5A]" />
             <span className="text-sm">Slack</span>
             <span className="text-xs px-1.5 py-0.5 bg-pink-500/20 text-pink-400 rounded">
@@ -596,7 +644,7 @@ function ContextSearchData({ data }: { data: Record<string, unknown> }) {
 
       {/* Results per cluster */}
       {results.map((result, idx) => (
-        <div key={idx} className="border border-border rounded-lg overflow-hidden">
+        <div key={idx} className={cn("border border-border rounded-lg overflow-hidden animate-fade-in", getStaggerClass(idx + 4))}>
           {/* Cluster header */}
           <div className="px-4 py-3 bg-muted/30 border-b border-border">
             <div className="flex items-center gap-2">
@@ -762,10 +810,13 @@ function AnalysisData({ data }: { data: Record<string, unknown> }) {
     S4: { bg: 'bg-blue-500/10', border: 'border-blue-500/30', text: 'text-blue-500', icon: '🔵', label: 'Low' },
   }
   
+  // Stagger class helper
+  const getStaggerClass = (idx: number) => `stagger-${Math.min(idx + 1, 10)}`
+  
   return (
     <div className="space-y-4">
       {/* Severity summary */}
-      <div className="p-4 bg-gradient-to-r from-amber-500/10 to-red-500/10 rounded-lg border border-amber-500/20">
+      <div className="p-4 bg-gradient-to-r from-amber-500/10 to-red-500/10 rounded-lg border border-amber-500/20 animate-fade-in">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <ShieldAlertIcon className="h-5 w-5 text-amber-400" />
@@ -776,14 +827,15 @@ function AnalysisData({ data }: { data: Record<string, unknown> }) {
 
         {/* Severity distribution */}
         <div className="flex gap-3">
-          {(['S1', 'S2', 'S3', 'S4'] as const).map(sev => {
+          {(['S1', 'S2', 'S3', 'S4'] as const).map((sev, sevIdx) => {
             const count = severityCounts[sev] || 0
             const config = severityConfig[sev]
             return (
               <div 
                 key={sev}
                 className={cn(
-                  "flex items-center gap-2 px-3 py-1.5 rounded-md border",
+                  "flex items-center gap-2 px-3 py-1.5 rounded-md border animate-fade-in",
+                  getStaggerClass(sevIdx + 1),
                   count > 0 ? `${config.bg} ${config.border}` : "bg-muted/30 border-border opacity-50"
                 )}
               >
@@ -811,7 +863,8 @@ function AnalysisData({ data }: { data: Record<string, unknown> }) {
           <div 
             key={idx} 
             className={cn(
-              "rounded-lg border overflow-hidden",
+              "rounded-lg border overflow-hidden animate-fade-in",
+              getStaggerClass(idx + 5),
               config.border,
               config.bg
             )}
@@ -985,15 +1038,18 @@ function AlertPreviewData({ data }: { data: Record<string, unknown> }) {
     S3: 'bg-yellow-500',
     S4: 'bg-blue-500',
   }
+
+  // Stagger class helper
+  const getStaggerClass = (idx: number) => `stagger-${Math.min(idx + 1, 10)}`
   
   return (
     <div className="space-y-6">
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-muted-foreground animate-fade-in">
         {data.total_alerts as number} alert(s) would be created
       </p>
       
       {alerts.map((alert, idx) => (
-        <div key={idx} className="space-y-4">
+        <div key={idx} className={cn("space-y-4 animate-fade-in", getStaggerClass(idx + 1))}>
           {/* Alert Summary */}
           <div className="flex items-center gap-2">
             <Badge variant={alert.severity.toLowerCase() as 's1' | 's2' | 's3' | 's4'}>

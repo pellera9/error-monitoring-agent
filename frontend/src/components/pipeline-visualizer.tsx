@@ -1,3 +1,4 @@
+import { useState, useEffect, useRef } from 'react'
 import { StepCard } from './step-card'
 
 interface PipelineStep {
@@ -23,6 +24,51 @@ interface PipelineVisualizerProps {
 }
 
 export function PipelineVisualizer({ state }: PipelineVisualizerProps) {
+  // Track which step should be expanded
+  const [expandedStep, setExpandedStep] = useState<number | null>(null)
+  const [pipelineComplete, setPipelineComplete] = useState(false)
+  const prevRunId = useRef<string | null>(null)
+  const stepRefs = useRef<(HTMLDivElement | null)[]>([])
+
+  // Reset state when a new pipeline run starts
+  useEffect(() => {
+    if (state?.run_id && state.run_id !== prevRunId.current) {
+      prevRunId.current = state.run_id
+      setExpandedStep(null)
+      setPipelineComplete(false)
+    }
+  }, [state?.run_id])
+
+  // Auto-expand the current running step and scroll to it
+  useEffect(() => {
+    if (!state || state.status !== 'running') return
+
+    const currentStep = state.current_step
+    const step = state.steps[currentStep]
+
+    // When a step starts running and has data, expand it
+    if (step?.status === 'running' && step.data) {
+      setExpandedStep(currentStep)
+      
+      // Scroll the step into view smoothly
+      setTimeout(() => {
+        stepRefs.current[currentStep]?.scrollIntoView({ 
+          behavior: 'smooth', 
+          block: 'center' 
+        })
+      }, 100)
+    }
+  }, [state?.current_step, state?.status, state?.steps])
+
+  // When pipeline completes, keep the last step (alert preview) open
+  useEffect(() => {
+    if (state?.status === 'completed' && !pipelineComplete) {
+      setPipelineComplete(true)
+      // Keep the last step expanded
+      setExpandedStep(state.steps.length - 1)
+    }
+  }, [state?.status, state?.steps.length, pipelineComplete])
+
   if (!state) {
     return (
       <div className="flex flex-col items-center justify-center h-64 text-muted-foreground">
@@ -33,6 +79,7 @@ export function PipelineVisualizer({ state }: PipelineVisualizerProps) {
   }
 
   const totalDuration = state.steps.reduce((acc, step) => acc + (step.duration_ms || 0), 0)
+  const isRunning = state.status === 'running'
 
   return (
     <div className="space-y-6">
@@ -42,7 +89,7 @@ export function PipelineVisualizer({ state }: PipelineVisualizerProps) {
           <div className="flex items-center gap-2 mb-2">
             {state.steps.map((step, idx) => {
               const isCompleted = step.status === 'completed'
-              const isRunning = step.status === 'running'
+              const isStepRunning = step.status === 'running'
               const isPending = step.status === 'pending'
               
               return (
@@ -51,7 +98,7 @@ export function PipelineVisualizer({ state }: PipelineVisualizerProps) {
                     className={`h-2 rounded-full transition-all duration-500 ${
                       isCompleted
                         ? 'bg-primary w-8'
-                        : isRunning
+                        : isStepRunning
                         ? 'bg-primary w-12 animate-pulse'
                         : 'bg-muted w-6'
                     }`}
@@ -65,7 +112,7 @@ export function PipelineVisualizer({ state }: PipelineVisualizerProps) {
           </div>
           <div className="flex justify-between text-xs text-muted-foreground">
             <span>
-              Step {state.current_step + 1} of {state.steps.length}
+              Step {Math.min(state.current_step + 1, state.steps.length)} of {state.steps.length}
             </span>
             {totalDuration > 0 && (
               <span>Total: {(totalDuration / 1000).toFixed(1)}s</span>
@@ -78,13 +125,29 @@ export function PipelineVisualizer({ state }: PipelineVisualizerProps) {
 
       {/* Step cards */}
       <div className="space-y-4">
-        {state.steps.map((step, idx) => (
-          <StepCard
-            key={step.id}
-            step={step}
-            isActive={idx === state.current_step && state.status === 'running'}
-          />
-        ))}
+        {state.steps.map((step, idx) => {
+          const isCurrentStep = idx === state.current_step && isRunning
+          const isLastStep = idx === state.steps.length - 1
+          const shouldAutoExpand = isRunning && idx === expandedStep
+          const shouldForceOpen = pipelineComplete && isLastStep
+          // Auto-collapse all steps except the last one when pipeline is running
+          const shouldAutoCollapse = isRunning && !isLastStep
+
+          return (
+            <div 
+              key={step.id} 
+              ref={el => { stepRefs.current[idx] = el }}
+            >
+              <StepCard
+                step={step}
+                isActive={isCurrentStep}
+                autoExpand={shouldAutoExpand}
+                forceOpen={shouldForceOpen}
+                autoCollapse={shouldAutoCollapse}
+              />
+            </div>
+          )
+        })}
       </div>
     </div>
   )
