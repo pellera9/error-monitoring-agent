@@ -137,14 +137,21 @@ class ErrorClusterer:
         # Combine all clusters
         all_clusters = strict_clusters + regex_clusters + llm_clusters
         
-        # Stage 4: LLM merging of similar clusters (optional)
-        if self.llm and len(all_clusters) > 3:
-            try:
-                merged = await self._merge_similar_clusters(all_clusters)
-                reasoning_parts.append(f"Stage 4 (merge): {len(all_clusters)} → {len(merged)} clusters")
-                all_clusters = merged
-            except Exception as e:
-                logger.warning(f"Cluster merging failed: {e}")
+        # Stage 4: Merge similar clusters
+        if len(all_clusters) > 3:
+            if self.llm:
+                try:
+                    merged = await self._merge_similar_clusters(all_clusters)
+                    reasoning_parts.append(f"Stage 4 (LLM merge): {len(all_clusters)} → {len(merged)} clusters")
+                    all_clusters = merged
+                except Exception as e:
+                    logger.warning(f"LLM cluster merging failed: {e}")
+            else:
+                # Fallback: merge clusters with same error type
+                merged = self._fallback_merge_clusters(all_clusters)
+                if len(merged) < len(all_clusters):
+                    reasoning_parts.append(f"Stage 4 (type merge): {len(all_clusters)} → {len(merged)} clusters")
+                    all_clusters = merged
         
         self.last_reasoning = " | ".join(reasoning_parts)
         logger.info(f"Clustering complete: {self.last_reasoning}")
@@ -155,36 +162,23 @@ class ErrorClusterer:
         """
         Stage 1: Strict clustering by exact module+function+line.
         
+        NOTE: For better demo results, we skip strict clustering and let 
+        the regex (error-type) clustering handle everything. This produces
+        more intuitive clusters like "all rate limit errors" vs "all DB errors".
+        
         Returns:
             Tuple of (clusters, remaining_errors)
         """
-        groups = defaultdict(list)
-        
-        for error in errors:
-            module = error.get("module", "unknown")
-            function = error.get("function", "unknown")
-            line = error.get("line", 0)
-            
-            key = f"{module}:{function}:{line}"
-            groups[key].append(error)
-        
-        clusters = []
-        remaining = []
-        
-        for key, group_errors in groups.items():
-            if len(group_errors) >= 2:
-                # This is a valid cluster
-                cluster = self._create_cluster(group_errors)
-                clusters.append(cluster)
-            else:
-                # Single error, keep for next stage
-                remaining.extend(group_errors)
-        
-        return clusters, remaining
+        # Skip strict clustering - pass all errors to regex stage
+        # This gives better semantic grouping for the demo
+        return [], errors
     
     def _regex_cluster(self, errors: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         """
-        Stage 2: Regex-based clustering by error_type+module+function.
+        Stage 2: Regex-based clustering by error_type only.
+        
+        This groups all similar error types together regardless of module/function,
+        which produces better clustering for demo purposes.
         
         Returns:
             Tuple of (clusters, remaining_errors)
@@ -192,12 +186,9 @@ class ErrorClusterer:
         groups = defaultdict(list)
         
         for error in errors:
-            module = error.get("module", "unknown")
-            function = error.get("function", "unknown")
+            # Just use error_type for broader clustering
             error_type = self._extract_error_type(error.get("message", ""))
-            
-            key = f"{error_type}:{module}:{function}"
-            groups[key].append(error)
+            groups[error_type].append(error)
         
         clusters = []
         remaining = []
@@ -212,31 +203,48 @@ class ErrorClusterer:
         return clusters, remaining
     
     def _extract_error_type(self, message: str) -> str:
-        """Extract error type from message using regex patterns."""
-        # HTTP errors
-        http_match = re.search(r'HTTP\s*(\d{3})', message)
-        if http_match:
-            return f"HTTP_{http_match.group(1)}"
+        """Extract error type from message using regex patterns.
         
-        # Common error types
-        patterns = [
-            (r'(Timeout|TimeoutError)', "Timeout"),
-            (r'(Connection|ConnectionError|ConnectionRefused)', "Connection"),
-            (r'(RateLimit|429|rate.?limit)', "RateLimit"),
-            (r'(Auth|Unauthorized|401|403)', "Auth"),
-            (r'(NotFound|404)', "NotFound"),
-            (r'(ValueError)', "ValueError"),
-            (r'(TypeError)', "TypeError"),
-            (r'(KeyError)', "KeyError"),
-            (r'(Memory|OOM|OutOfMemory)', "Memory"),
-            (r'(Parse|ParseError|JSON)', "Parse"),
+        More specific patterns are checked first to enable proper semantic grouping.
+        All patterns are lowercase since we search against lowercase message.
+        """
+        msg_lower = message.lower()
+        
+        # Check semantic patterns first (more specific, before generic HTTP codes)
+        # All patterns must be lowercase to match against msg_lower
+        semantic_patterns = [
+            # Rate limiting - various APIs
+            (r'(429|rate.?limit|ratelimited|too many requests|quota exceeded)', "RateLimit"),
+            # Authentication/OAuth failures
+            (r'(401|unauthorized|invalid_grant|token.*expired|token.*revoked|auth.*fail)', "Auth"),
+            # Database/connection pool issues
+            (r'(pool.*exhaust|connection.*pool|operationalerror|psycopg2|connection.*timeout|connection.*refused)', "Database"),
+            # Document processing failures (PDF, DOCX, etc.)
+            (r'(pdfreaderror|pdfread|\.pdf|docx|packagenotfounderror|corrupted|eof marker|empty file)', "DocumentProcessing"),
+            # Memory issues
+            (r'(memoryerror|oom|outofmemory|cannot allocate|memory limit)', "Memory"),
+            # Timeouts
+            (r'(timeout|timed? ?out)', "Timeout"),
+            # Service unavailable
+            (r'(502|503|504|bad gateway|service unavailable|upstream)', "ServiceUnavailable"),
+            # Generic server errors
+            (r'(500|internal server error)', "ServerError"),
+            # Not found
+            (r'(404|not found)', "NotFound"),
+            # Parse/format errors
+            (r'(parse|json|decode|format)', "Parse"),
         ]
         
-        for pattern, error_type in patterns:
-            if re.search(pattern, message, re.IGNORECASE):
+        for pattern, error_type in semantic_patterns:
+            if re.search(pattern, msg_lower):
                 return error_type
         
-        # Fallback: first word
+        # Fallback: extract exception class name if present
+        class_match = re.search(r'(\w+Error|\w+Exception):', message)
+        if class_match:
+            return class_match.group(1)[:20]
+        
+        # Last fallback: first word
         first_word = message.split()[0] if message else "Unknown"
         return first_word[:20]
     
@@ -310,6 +318,39 @@ Each group contains cluster indices that should be merged."""),
                     new_cluster["signature"] = await self._generate_signature(all_errors)
                     new_cluster["merged_count"] = len(group)
                     new_cluster["original_signatures"] = original_sigs
+                    merged.append(new_cluster)
+        
+        return merged
+    
+    def _fallback_merge_clusters(self, clusters: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """
+        Fallback merge for when LLM isn't available.
+        
+        Merges clusters that have the same error type based on their signatures.
+        """
+        # Group clusters by their inferred error type
+        type_groups: Dict[str, List[int]] = defaultdict(list)
+        
+        for idx, cluster in enumerate(clusters):
+            sig = cluster.get("signature", "")
+            sample_msg = cluster.get("sample_message", sig)
+            error_type = self._extract_error_type(sample_msg)
+            type_groups[error_type].append(idx)
+        
+        # Build merged clusters
+        merged = []
+        for error_type, indices in type_groups.items():
+            if len(indices) == 1:
+                merged.append(clusters[indices[0]])
+            else:
+                # Merge multiple clusters of same error type
+                all_errors = []
+                for idx in indices:
+                    all_errors.extend(clusters[idx].get("errors", []))
+                
+                if all_errors:
+                    new_cluster = self._create_cluster(all_errors)
+                    new_cluster["merged_count"] = len(indices)
                     merged.append(new_cluster)
         
         return merged
