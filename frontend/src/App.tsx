@@ -125,9 +125,6 @@ function App() {
                   <Badge variant={config.airweave_configured ? 'default' : 'outline'}>
                     Airweave {config.airweave_configured ? '✓' : '✗'}
                   </Badge>
-                  <Badge variant={config.llm_provider ? 'default' : 'outline'}>
-                    {config.llm_provider ? `${config.llm_provider} ✓` : 'No LLM'}
-                  </Badge>
                   {config.data_source && (
                     <Badge variant="secondary" className="font-normal">
                       {config.data_source.active}

@@ -226,7 +226,10 @@ function ContextSearchData({ data }: { data: Record<string, unknown> }) {
           
           {result.context.related_tickets?.map((ticket, tIdx) => (
             <div key={tIdx} className="p-2 bg-muted/30 rounded">
-              <Badge variant="outline" className="text-xs mb-1">Linear</Badge>
+              <Badge variant="outline" className="text-xs mb-1 flex items-center gap-1 w-fit">
+                <LinearIcon className="h-3 w-3" />
+                Linear
+              </Badge>
               <p className="text-sm font-medium">{ticket.title}</p>
               <p className="text-xs text-muted-foreground">{ticket.content}</p>
             </div>
@@ -287,63 +290,192 @@ function AlertPreviewData({ data }: { data: Record<string, unknown> }) {
     slack_preview: { blocks: Array<{ type: string; text: string }> }
     linear_preview: { title: string; description: string; labels: string[] }
   }>
+
+  const severityEmoji: Record<string, string> = {
+    S1: '🔴',
+    S2: '🟠', 
+    S3: '🟡',
+    S4: '🔵',
+  }
+
+  const priorityColors: Record<string, string> = {
+    S1: 'bg-red-500',
+    S2: 'bg-orange-500',
+    S3: 'bg-yellow-500',
+    S4: 'bg-blue-500',
+  }
   
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <p className="text-sm text-muted-foreground">
         {data.total_alerts as number} alert(s) would be created
       </p>
       
       {alerts.map((alert, idx) => (
-        <div key={idx} className="border border-border rounded-lg overflow-hidden">
-          <div className="p-4 bg-muted/30">
-            <div className="flex items-center gap-2 mb-2">
-              <Badge variant={alert.severity.toLowerCase() as 's1' | 's2' | 's3' | 's4'}>
-                {alert.severity}
-              </Badge>
-              <span className="text-sm font-medium">{alert.title}</span>
-            </div>
-            <p className="text-sm text-muted-foreground">{alert.description}</p>
+        <div key={idx} className="space-y-4">
+          {/* Alert Summary */}
+          <div className="flex items-center gap-2">
+            <Badge variant={alert.severity.toLowerCase() as 's1' | 's2' | 's3' | 's4'}>
+              {alert.severity}
+            </Badge>
+            <span className="text-sm font-medium">{alert.title}</span>
           </div>
-          
-          <div className="grid md:grid-cols-2 divide-x divide-border">
-            {/* Slack Preview */}
-            <div className="p-4">
-              <h5 className="text-xs font-mono uppercase text-muted-foreground mb-2">
-                Slack Preview
+
+          <div className="grid md:grid-cols-2 gap-4">
+            {/* Slack Preview - Realistic */}
+            <div>
+              <h5 className="text-xs font-mono uppercase text-muted-foreground mb-2 flex items-center gap-2">
+                <SlackIcon className="h-4 w-4" />
+                Slack Message
               </h5>
-              <div className="bg-[#1a1d21] rounded p-3 space-y-2">
-                {alert.slack_preview.blocks.map((block, bIdx) => (
-                  <div key={bIdx} className={cn(
-                    "text-sm",
-                    block.type === 'header' && "font-semibold",
-                    block.type === 'context' && "text-xs text-gray-400"
-                  )}>
-                    {block.text}
+              <div className="bg-[#1a1d21] rounded-lg overflow-hidden text-[13px] font-[Lato,sans-serif] min-h-[280px]">
+                {/* Slack message header */}
+                <div className="flex items-start gap-2 p-3 pb-0">
+                  <div className="w-9 h-9 rounded bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center text-white font-bold text-sm flex-shrink-0">
+                    E
                   </div>
-                ))}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-white">Error Monitor</span>
+                      <span className="text-[11px] text-gray-500">APP</span>
+                      <span className="text-[11px] text-gray-500">12:34 PM</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Slack message content */}
+                <div className="px-3 pb-3 pl-14">
+                  {/* Header block */}
+                  <div className="text-white font-bold text-[15px] mb-2">
+                    {severityEmoji[alert.severity]} {alert.severity}: {alert.title.slice(0, 50)}
+                  </div>
+                  
+                  {/* Section with colored border */}
+                  <div className="border-l-4 border-l-[#e01e5a] pl-3 py-1 mb-3">
+                    <div className="text-gray-300 text-[13px] leading-relaxed">
+                      <span className="font-semibold text-white">Root Cause:</span> {alert.description.slice(0, 100)}...
+                    </div>
+                  </div>
+
+                  {/* Fields */}
+                  <div className="grid grid-cols-2 gap-2 mb-3 text-[12px]">
+                    <div>
+                      <div className="text-gray-500">Severity</div>
+                      <div className="text-white">{alert.severity}</div>
+                    </div>
+                    <div>
+                      <div className="text-gray-500">Affected</div>
+                      <div className="text-white">{alert.affected_orgs?.length || 0} orgs</div>
+                    </div>
+                  </div>
+
+                  {/* Context */}
+                  <div className="text-gray-500 text-[11px] mb-3">
+                    Orgs: {alert.affected_orgs?.slice(0, 3).join(', ')}
+                  </div>
+
+                  {/* Buttons */}
+                  <div className="flex gap-2">
+                    <button className="px-3 py-1.5 bg-[#2c2d30] text-white text-[12px] rounded border border-gray-600 hover:bg-[#3c3d40]">
+                      Mute 1h
+                    </button>
+                    <button className="px-3 py-1.5 bg-[#2c2d30] text-white text-[12px] rounded border border-gray-600 hover:bg-[#3c3d40]">
+                      Mute 8h
+                    </button>
+                    <button className="px-3 py-1.5 bg-[#2c2d30] text-white text-[12px] rounded border border-gray-600 hover:bg-[#3c3d40]">
+                      Mute 24h
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
             
-            {/* Linear Preview */}
-            <div className="p-4">
-              <h5 className="text-xs font-mono uppercase text-muted-foreground mb-2">
-                Linear Ticket Preview
+            {/* Linear Preview - Realistic */}
+            <div>
+              <h5 className="text-xs font-mono uppercase text-muted-foreground mb-2 flex items-center gap-2">
+                <LinearIcon className="h-4 w-4" />
+                Linear Issue
               </h5>
-              <div className="space-y-2">
-                <p className="text-sm font-medium">{alert.linear_preview.title}</p>
-                <div className="flex gap-1">
-                  {alert.linear_preview.labels.map((label, lIdx) => (
-                    <Badge key={lIdx} variant="outline" className="text-xs">
-                      {label}
-                    </Badge>
-                  ))}
+              <div className="bg-white dark:bg-[#1f2023] rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden text-[13px] min-h-[280px]">
+                {/* Linear issue header */}
+                <div className="p-4 border-b border-gray-100 dark:border-gray-700">
+                  <div className="flex items-center gap-2 mb-2">
+                    {/* Priority indicator */}
+                    <div className={cn("w-3 h-3 rounded-sm", priorityColors[alert.severity])} />
+                    {/* Issue ID */}
+                    <span className="text-gray-500 dark:text-gray-400 text-[12px] font-mono">
+                      ENG-{Math.floor(Math.random() * 9000) + 1000}
+                    </span>
+                    {/* Status */}
+                    <span className="px-2 py-0.5 bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400 text-[11px] rounded-full">
+                      Triage
+                    </span>
+                  </div>
+                  <h3 className="font-semibold text-gray-900 dark:text-white text-[14px] leading-tight">
+                    [{alert.severity}] {alert.title.slice(0, 60)}
+                  </h3>
+                </div>
+
+                {/* Linear issue body */}
+                <div className="p-4">
+                  <p className="text-gray-600 dark:text-gray-300 text-[13px] leading-relaxed mb-3 line-clamp-3">
+                    {alert.description}
+                  </p>
+
+                  {/* Labels */}
+                  <div className="flex flex-wrap gap-1.5 mb-3">
+                    <span className="px-2 py-0.5 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 text-[11px] rounded">
+                      bug
+                    </span>
+                    <span className="px-2 py-0.5 bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400 text-[11px] rounded">
+                      monitoring
+                    </span>
+                    <span className={cn(
+                      "px-2 py-0.5 text-[11px] rounded",
+                      alert.severity === 'S1' && "bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400",
+                      alert.severity === 'S2' && "bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400",
+                      alert.severity === 'S3' && "bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400",
+                      alert.severity === 'S4' && "bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400",
+                    )}>
+                      {alert.severity.toLowerCase()}
+                    </span>
+                  </div>
+
+                  {/* Meta */}
+                  <div className="flex items-center gap-4 text-[11px] text-gray-500 dark:text-gray-400">
+                    <span>Created just now</span>
+                    <span>•</span>
+                    <span>No assignee</span>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
+          
+          {idx < alerts.length - 1 && <div className="border-b border-border" />}
         </div>
       ))}
     </div>
+  )
+}
+
+// Slack icon component
+function SlackIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor">
+      <path d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zm1.271 0a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313zM8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zm0 1.271a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312zm10.124 2.521a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.52 2.521h-2.522V8.834zm-1.268 0a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312zm-2.523 10.124a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.52v-2.522h2.52zm0-1.268a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z"/>
+    </svg>
+  )
+}
+
+// Linear icon component  
+function LinearIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor">
+      <path d="M3.03509 12.9431C3.24245 14.9227 4.10472 16.8468 5.62188 18.364C7.13904 19.8811 9.0631 20.7434 11.0428 20.9508L3.03509 12.9431Z"/>
+      <path d="M3 11.4938L12.4921 20.9858C13.2976 20.9407 14.0981 20.7879 14.8704 20.5273L3.4585 9.11548C3.19793 9.88771 3.0451 10.6883 3 11.4938Z"/>
+      <path d="M3.86722 8.10999L15.8758 20.1186C16.4988 19.8201 17.0946 19.4458 17.6493 18.9956L4.99021 6.33659C4.54006 6.89125 4.16573 7.487 3.86722 8.10999Z"/>
+      <path d="M5.66301 5.59517C9.18091 2.12137 14.8488 2.135 18.3498 5.63604C21.8508 9.13708 21.8645 14.8049 18.3907 18.3228L5.66301 5.59517Z"/>
+    </svg>
   )
 }
