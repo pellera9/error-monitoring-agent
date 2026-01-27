@@ -78,13 +78,20 @@ export function StepCard({ step, isActive }: StepCardProps) {
                 
                 {/* Reasoning section */}
                 {step.reasoning && (
-                  <div className="mt-4 border-t border-border pt-4">
-                    <h4 className="text-xs font-mono uppercase text-muted-foreground mb-2">
-                      LLM Reasoning
-                    </h4>
-                    <p className="text-sm text-muted-foreground whitespace-pre-wrap">
-                      {step.reasoning}
-                    </p>
+                  <div className="mt-4 pt-4 border-t border-border">
+                    <div className="rounded-lg border border-purple-500/20 bg-gradient-to-br from-purple-500/5 to-blue-500/5 overflow-hidden">
+                      {/* Header */}
+                      <div className="flex items-center gap-2 px-3 py-2 bg-purple-500/10 border-b border-purple-500/20">
+                        <SparklesIcon className="h-4 w-4 text-purple-400" />
+                        <span className="text-xs font-medium text-purple-300">AI Reasoning</span>
+                      </div>
+                      {/* Content */}
+                      <div className="p-3">
+                        <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">
+                          {step.reasoning}
+                        </p>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -338,25 +345,192 @@ function ClusteringData({ data }: { data: Record<string, unknown> }) {
     error_count: number
     affected_orgs: string[]
   }>
+
+  // Parse reduction string like "15 errors → 3 clusters"
+  const reductionText = data.reduction as string || ''
+  const reductionMatch = reductionText.match(/(\d+)\s*errors?\s*→\s*(\d+)\s*clusters?/i)
+  const originalCount = reductionMatch ? parseInt(reductionMatch[1]) : clusters.reduce((sum, c) => sum + c.error_count, 0)
+  const clusterCount = reductionMatch ? parseInt(reductionMatch[2]) : clusters.length
+  const reductionPercent = originalCount > 0 ? Math.round((1 - clusterCount / originalCount) * 100) : 0
+
+  // Find max error count for relative sizing
+  const maxErrors = Math.max(...clusters.map(c => c.error_count), 1)
+
+  // Color palette for clusters
+  const clusterColors = [
+    { bg: 'bg-blue-500/20', border: 'border-blue-500/40', text: 'text-blue-400', bar: 'bg-blue-500' },
+    { bg: 'bg-purple-500/20', border: 'border-purple-500/40', text: 'text-purple-400', bar: 'bg-purple-500' },
+    { bg: 'bg-emerald-500/20', border: 'border-emerald-500/40', text: 'text-emerald-400', bar: 'bg-emerald-500' },
+    { bg: 'bg-orange-500/20', border: 'border-orange-500/40', text: 'text-orange-400', bar: 'bg-orange-500' },
+    { bg: 'bg-pink-500/20', border: 'border-pink-500/40', text: 'text-pink-400', bar: 'bg-pink-500' },
+  ]
   
   return (
-    <div className="space-y-3">
-      <div className="text-sm">
-        <span className="text-muted-foreground">{data.reduction as string}</span>
-      </div>
-      
-      <div className="space-y-2">
-        {clusters.map((cluster, idx) => (
-          <div key={idx} className="p-3 bg-muted/50 rounded-lg">
-            <p className="text-sm font-medium mb-2">{cluster.signature}</p>
-            <div className="flex items-center gap-4 text-xs text-muted-foreground">
-              <span>{cluster.error_count} errors</span>
-              <span>{cluster.affected_orgs.length} orgs</span>
+    <div className="space-y-4">
+      {/* Reduction visualization */}
+      <div className="p-4 bg-gradient-to-r from-muted/50 to-muted/20 rounded-lg border border-border">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            {/* Before */}
+            <div className="text-center">
+              <div className="text-2xl font-bold">{originalCount}</div>
+              <div className="text-xs text-muted-foreground">raw errors</div>
+            </div>
+            
+            {/* Arrow with animation hint */}
+            <div className="flex items-center gap-2 px-3">
+              <div className="flex gap-0.5">
+                <div className="w-8 h-0.5 bg-muted-foreground/30 rounded" />
+                <div className="w-2 h-0.5 bg-muted-foreground/50 rounded" />
+              </div>
+              <ClusterIcon className="h-5 w-5 text-primary" />
+              <div className="flex gap-0.5">
+                <div className="w-2 h-0.5 bg-primary/50 rounded" />
+                <div className="w-8 h-0.5 bg-primary/30 rounded" />
+              </div>
+            </div>
+            
+            {/* After */}
+            <div className="text-center">
+              <div className="text-2xl font-bold text-primary">{clusterCount}</div>
+              <div className="text-xs text-muted-foreground">clusters</div>
             </div>
           </div>
-        ))}
+
+          {/* Reduction percentage */}
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-500/10 rounded-full border border-emerald-500/30">
+            <TrendingDownIcon className="h-4 w-4 text-emerald-500" />
+            <span className="text-sm font-medium text-emerald-500">{reductionPercent}% reduction</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Clusters list */}
+      <div className="space-y-3">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <span className="font-medium">Identified Clusters</span>
+          <span className="text-xs px-1.5 py-0.5 bg-muted rounded">{clusters.length}</span>
+        </div>
+
+        {clusters.map((cluster, idx) => {
+          const colors = clusterColors[idx % clusterColors.length]
+          const barWidth = (cluster.error_count / maxErrors) * 100
+
+          return (
+            <div 
+              key={idx} 
+              className={cn(
+                "rounded-lg border overflow-hidden",
+                colors.border,
+                colors.bg
+              )}
+            >
+              {/* Cluster header */}
+              <div className="p-3">
+                <div className="flex items-start gap-3">
+                  {/* Cluster number badge */}
+                  <div className={cn(
+                    "w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0",
+                    colors.bar,
+                    "text-white"
+                  )}>
+                    {idx + 1}
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    {/* Signature */}
+                    <p className="text-sm font-medium mb-2 leading-snug">{cluster.signature}</p>
+                    
+                    {/* Stats row */}
+                    <div className="flex items-center gap-4">
+                      {/* Error count with bar */}
+                      <div className="flex items-center gap-2 flex-1 max-w-[200px]">
+                        <span className="text-xs text-muted-foreground whitespace-nowrap">
+                          {cluster.error_count} error{cluster.error_count !== 1 ? 's' : ''}
+                        </span>
+                        <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
+                          <div 
+                            className={cn("h-full rounded-full transition-all", colors.bar)}
+                            style={{ width: `${barWidth}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Orgs affected */}
+                      <div className="flex items-center gap-1.5">
+                        <BuildingIcon className="h-3 w-3 text-muted-foreground" />
+                        <span className="text-xs text-muted-foreground">
+                          {cluster.affected_orgs.length} org{cluster.affected_orgs.length !== 1 ? 's' : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Affected orgs chips */}
+                    {cluster.affected_orgs.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-2">
+                        {cluster.affected_orgs.slice(0, 4).map((org, orgIdx) => (
+                          <span 
+                            key={orgIdx}
+                            className="text-[10px] px-1.5 py-0.5 bg-background/50 rounded text-muted-foreground"
+                          >
+                            {org}
+                          </span>
+                        ))}
+                        {cluster.affected_orgs.length > 4 && (
+                          <span className="text-[10px] px-1.5 py-0.5 text-muted-foreground">
+                            +{cluster.affected_orgs.length - 4}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )
+        })}
       </div>
     </div>
+  )
+}
+
+// Cluster icon component
+function ClusterIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="3" />
+      <circle cx="19" cy="5" r="2" />
+      <circle cx="5" cy="5" r="2" />
+      <circle cx="19" cy="19" r="2" />
+      <circle cx="5" cy="19" r="2" />
+      <line x1="12" y1="9" x2="12" y2="5" />
+      <line x1="6.5" y1="6.5" x2="9.5" y2="9.5" />
+      <line x1="14.5" y1="14.5" x2="17.5" y2="17.5" />
+      <line x1="6.5" y1="17.5" x2="9.5" y2="14.5" />
+    </svg>
+  )
+}
+
+// Trending down icon component
+function TrendingDownIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="23 18 13.5 8.5 8.5 13.5 1 6" />
+      <polyline points="17 18 23 18 23 12" />
+    </svg>
+  )
+}
+
+// Sparkles icon component
+function SparklesIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 3l1.912 5.813a2 2 0 001.275 1.275L21 12l-5.813 1.912a2 2 0 00-1.275 1.275L12 21l-1.912-5.813a2 2 0 00-1.275-1.275L3 12l5.813-1.912a2 2 0 001.275-1.275L12 3z" />
+      <path d="M5 3v4" />
+      <path d="M3 5h4" />
+      <path d="M19 17v4" />
+      <path d="M17 19h4" />
+    </svg>
   )
 }
 
