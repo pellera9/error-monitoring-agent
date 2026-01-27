@@ -746,36 +746,219 @@ function AnalysisData({ data }: { data: Record<string, unknown> }) {
     impact: string
     suggested_action: string
     affected_orgs: string[]
+    status?: string
   }>
+
+  // Count severities
+  const severityCounts = analyses.reduce((acc, a) => {
+    acc[a.severity] = (acc[a.severity] || 0) + 1
+    return acc
+  }, {} as Record<string, number>)
+
+  const severityConfig: Record<string, { bg: string; border: string; text: string; icon: string; label: string }> = {
+    S1: { bg: 'bg-red-500/10', border: 'border-red-500/30', text: 'text-red-500', icon: '🔴', label: 'Critical' },
+    S2: { bg: 'bg-orange-500/10', border: 'border-orange-500/30', text: 'text-orange-500', icon: '🟠', label: 'High' },
+    S3: { bg: 'bg-yellow-500/10', border: 'border-yellow-500/30', text: 'text-yellow-500', icon: '🟡', label: 'Medium' },
+    S4: { bg: 'bg-blue-500/10', border: 'border-blue-500/30', text: 'text-blue-500', icon: '🔵', label: 'Low' },
+  }
   
   return (
     <div className="space-y-4">
-      {analyses.map((analysis, idx) => (
-        <div key={idx} className="border border-border rounded-lg p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h4 className="text-sm font-medium flex-1 mr-4">{analysis.signature}</h4>
-            <Badge variant={analysis.severity.toLowerCase() as 's1' | 's2' | 's3' | 's4'}>
-              {analysis.severity}
-            </Badge>
+      {/* Severity summary */}
+      <div className="p-4 bg-gradient-to-r from-amber-500/10 to-red-500/10 rounded-lg border border-amber-500/20">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <ShieldAlertIcon className="h-5 w-5 text-amber-400" />
+            <span className="font-medium">Severity Analysis</span>
           </div>
-          
-          <div className="grid gap-2 text-sm">
-            <div>
-              <span className="text-muted-foreground">Root Cause:</span>
-              <p>{analysis.root_cause}</p>
-            </div>
-            <div>
-              <span className="text-muted-foreground">Impact:</span>
-              <p>{analysis.impact}</p>
-            </div>
-            <div>
-              <span className="text-muted-foreground">Suggested Action:</span>
-              <p>{analysis.suggested_action}</p>
-            </div>
-          </div>
+          <span className="text-sm text-muted-foreground">{analyses.length} issue{analyses.length !== 1 ? 's' : ''} analyzed</span>
         </div>
-      ))}
+
+        {/* Severity distribution */}
+        <div className="flex gap-3">
+          {(['S1', 'S2', 'S3', 'S4'] as const).map(sev => {
+            const count = severityCounts[sev] || 0
+            const config = severityConfig[sev]
+            return (
+              <div 
+                key={sev}
+                className={cn(
+                  "flex items-center gap-2 px-3 py-1.5 rounded-md border",
+                  count > 0 ? `${config.bg} ${config.border}` : "bg-muted/30 border-border opacity-50"
+                )}
+              >
+                <span>{config.icon}</span>
+                <span className={cn("text-sm font-medium", count > 0 ? config.text : "text-muted-foreground")}>
+                  {sev}
+                </span>
+                <span className={cn(
+                  "text-xs px-1.5 py-0.5 rounded-full",
+                  count > 0 ? `${config.bg} ${config.text}` : "bg-muted text-muted-foreground"
+                )}>
+                  {count}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* Individual analyses */}
+      {analyses.map((analysis, idx) => {
+        const config = severityConfig[analysis.severity] || severityConfig.S4
+        
+        return (
+          <div 
+            key={idx} 
+            className={cn(
+              "rounded-lg border overflow-hidden",
+              config.border,
+              config.bg
+            )}
+          >
+            {/* Header */}
+            <div className="px-4 py-3 border-b border-inherit bg-background/50">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 flex-1 min-w-0">
+                  <div className={cn(
+                    "w-8 h-8 rounded-lg flex items-center justify-center text-lg flex-shrink-0",
+                    config.bg, config.border, "border"
+                  )}>
+                    {config.icon}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h4 className="text-sm font-medium leading-tight mb-1">{analysis.signature}</h4>
+                    <div className="flex items-center gap-2">
+                      <span className={cn(
+                        "text-xs px-2 py-0.5 rounded-full font-medium",
+                        config.bg, config.text, config.border, "border"
+                      )}>
+                        {analysis.severity} - {config.label}
+                      </span>
+                      {analysis.status && (
+                        <span className={cn(
+                          "text-xs px-2 py-0.5 rounded-full",
+                          analysis.status === 'NEW' && "bg-green-500/20 text-green-400 border border-green-500/30",
+                          analysis.status === 'REGRESSION' && "bg-red-500/20 text-red-400 border border-red-500/30",
+                          analysis.status === 'ONGOING' && "bg-blue-500/20 text-blue-400 border border-blue-500/30"
+                        )}>
+                          {analysis.status}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Content */}
+            <div className="p-4 space-y-4">
+              {/* Root Cause */}
+              <div className="flex gap-3">
+                <div className="w-8 h-8 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center flex-shrink-0">
+                  <TargetIcon className="h-4 w-4 text-red-400" />
+                </div>
+                <div className="flex-1">
+                  <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Root Cause</div>
+                  <p className="text-sm">{analysis.root_cause}</p>
+                </div>
+              </div>
+
+              {/* Impact */}
+              <div className="flex gap-3">
+                <div className="w-8 h-8 rounded-lg bg-orange-500/10 border border-orange-500/20 flex items-center justify-center flex-shrink-0">
+                  <ZapIcon className="h-4 w-4 text-orange-400" />
+                </div>
+                <div className="flex-1">
+                  <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Impact</div>
+                  <p className="text-sm">{analysis.impact}</p>
+                </div>
+              </div>
+
+              {/* Suggested Action */}
+              <div className="flex gap-3">
+                <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center flex-shrink-0">
+                  <LightbulbIcon className="h-4 w-4 text-emerald-400" />
+                </div>
+                <div className="flex-1">
+                  <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Suggested Action</div>
+                  <p className="text-sm">{analysis.suggested_action}</p>
+                </div>
+              </div>
+
+              {/* Affected Orgs */}
+              {analysis.affected_orgs && analysis.affected_orgs.length > 0 && (
+                <div className="pt-3 border-t border-inherit">
+                  <div className="flex items-center gap-2 mb-2">
+                    <BuildingIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                    <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                      Affected Organizations ({analysis.affected_orgs.length})
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {analysis.affected_orgs.slice(0, 5).map((org, orgIdx) => (
+                      <span 
+                        key={orgIdx}
+                        className="text-xs px-2 py-1 bg-background/50 rounded border border-border"
+                      >
+                        {org}
+                      </span>
+                    ))}
+                    {analysis.affected_orgs.length > 5 && (
+                      <span className="text-xs px-2 py-1 text-muted-foreground">
+                        +{analysis.affected_orgs.length - 5} more
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )
+      })}
     </div>
+  )
+}
+
+// Shield alert icon component
+function ShieldAlertIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+      <path d="M12 8v4" />
+      <path d="M12 16h.01" />
+    </svg>
+  )
+}
+
+// Target icon component
+function TargetIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="10" />
+      <circle cx="12" cy="12" r="6" />
+      <circle cx="12" cy="12" r="2" />
+    </svg>
+  )
+}
+
+// Zap icon component
+function ZapIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+    </svg>
+  )
+}
+
+// Lightbulb icon component
+function LightbulbIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" />
+      <path d="M9 18h6" />
+      <path d="M10 22h4" />
+    </svg>
   )
 }
 
