@@ -234,10 +234,11 @@ async def run_pipeline(config: PipelineConfig) -> PipelineState:
         # Generate alert previews
         alerts = []
         for analysis in analysis_results:
+            actionable_title = _generate_actionable_title(analysis)
             alert = {
                 "signature": analysis["signature"],
                 "severity": analysis["severity"],
-                "title": f"[{analysis['severity']}] {analysis['signature'][:80]}",
+                "title": actionable_title,
                 "description": analysis.get("root_cause", ""),
                 "affected_orgs": analysis.get("affected_orgs", []),
                 "slack_preview": _generate_slack_preview(analysis),
@@ -273,6 +274,57 @@ async def run_pipeline(config: PipelineConfig) -> PipelineState:
     return state
 
 
+def _generate_actionable_title(analysis: Dict[str, Any]) -> str:
+    """Generate a human-readable, actionable title from analysis data."""
+    # Use LLM-generated title if available (from analysis step)
+    if analysis.get("title"):
+        return analysis["title"]
+    
+    # Fallback: pattern matching for common error types
+    signature = analysis.get("signature", "").lower()
+    
+    if "429" in signature or "rate limit" in signature:
+        if "google" in signature or "drive" in signature:
+            return "Google Drive API rate limits exceeded"
+        elif "dropbox" in signature:
+            return "Dropbox API rate limits exceeded"
+        elif "slack" in signature:
+            return "Slack API rate limits exceeded"
+        return "External API rate limiting errors"
+    
+    if "database" in signature or "connection pool" in signature or "postgres" in signature or "sqlalchemy" in signature:
+        if "pool" in signature or "exhaust" in signature:
+            return "Database connection pool exhausted"
+        if "timeout" in signature:
+            return "Database connection timeouts"
+        return "Database connectivity issues"
+    
+    if "401" in signature or "oauth" in signature or "token" in signature or "unauthorized" in signature:
+        if "refresh" in signature or "expired" in signature or "revoked" in signature:
+            return "OAuth tokens expired - users need to reconnect"
+        return "Authentication failures with external service"
+    
+    if "pdf" in signature or "corrupt" in signature or "parse" in signature:
+        return "Document processing failures"
+    
+    if "memory" in signature or "oom" in signature:
+        return "Worker memory limit exceeded"
+    
+    if "timeout" in signature or "504" in signature:
+        return "Request timeouts on external API calls"
+    
+    if "502" in signature or "503" in signature or "bad gateway" in signature:
+        return "Upstream service unavailable"
+    
+    # Fallback: extract module/function info
+    modules = analysis.get("modules", [])
+    if modules:
+        module = modules[0].replace("_", " ").replace(".", " ")
+        return f"Errors in {module}"
+    
+    return "Production error requiring investigation"
+
+
 def _generate_slack_preview(analysis: Dict[str, Any]) -> Dict[str, Any]:
     """Generate a Slack message preview."""
     severity_emoji = {
@@ -282,11 +334,13 @@ def _generate_slack_preview(analysis: Dict[str, Any]) -> Dict[str, Any]:
         "S4": "🔵"
     }
     
+    title = _generate_actionable_title(analysis)
+    
     return {
         "blocks": [
             {
                 "type": "header",
-                "text": f"{severity_emoji.get(analysis['severity'], '⚪')} {analysis['severity']}: {analysis['signature'][:60]}"
+                "text": f"{severity_emoji.get(analysis['severity'], '⚪')} {analysis['severity']}: {title}"
             },
             {
                 "type": "section",
@@ -302,8 +356,10 @@ def _generate_slack_preview(analysis: Dict[str, Any]) -> Dict[str, Any]:
 
 def _generate_linear_preview(analysis: Dict[str, Any]) -> Dict[str, Any]:
     """Generate a Linear ticket preview."""
+    title = _generate_actionable_title(analysis)
+    
     return {
-        "title": f"[{analysis['severity']}] {analysis['signature'][:80]}",
+        "title": f"[{analysis['severity']}] {title}",
         "description": f"""## Summary
 {analysis.get('root_cause', 'Error detected')}
 

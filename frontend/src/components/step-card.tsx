@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { ChevronDown, ChevronRight, Check, Loader2, Clock, AlertCircle } from 'lucide-react'
+import { ChevronDown, ChevronRight, Check, Loader2, Clock, AlertCircle, ArrowRight } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -421,17 +421,9 @@ function ClusteringData({ data }: { data: Record<string, unknown> }) {
               <div className="text-xs text-muted-foreground">raw errors</div>
             </div>
             
-            {/* Arrow with animation hint */}
-            <div className="flex items-center gap-2 px-3">
-              <div className="flex gap-0.5">
-                <div className="w-8 h-0.5 bg-muted-foreground/30 rounded" />
-                <div className="w-2 h-0.5 bg-muted-foreground/50 rounded" />
-              </div>
-              <ClusterIcon className="h-5 w-5 text-primary" />
-              <div className="flex gap-0.5">
-                <div className="w-2 h-0.5 bg-primary/50 rounded" />
-                <div className="w-8 h-0.5 bg-primary/30 rounded" />
-              </div>
+            {/* Arrow */}
+            <div className="flex items-center gap-2 px-4">
+              <ArrowRight className="h-5 w-5 text-muted-foreground" />
             </div>
             
             {/* After */}
@@ -540,21 +532,6 @@ function ClusteringData({ data }: { data: Record<string, unknown> }) {
 }
 
 // Cluster icon component
-function ClusterIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="3" />
-      <circle cx="19" cy="5" r="2" />
-      <circle cx="5" cy="5" r="2" />
-      <circle cx="19" cy="19" r="2" />
-      <circle cx="5" cy="19" r="2" />
-      <line x1="12" y1="9" x2="12" y2="5" />
-      <line x1="6.5" y1="6.5" x2="9.5" y2="9.5" />
-      <line x1="14.5" y1="14.5" x2="17.5" y2="17.5" />
-      <line x1="6.5" y1="17.5" x2="9.5" y2="14.5" />
-    </svg>
-  )
-}
 
 // Trending down icon component
 function TrendingDownIcon({ className }: { className?: string }) {
@@ -1065,15 +1042,15 @@ function AlertPreviewData({ data }: { data: Record<string, unknown> }) {
                 <SlackIcon className="h-4 w-4" />
                 Slack Message
               </h5>
-              <div className="bg-[#1a1d21] rounded-lg overflow-hidden text-[13px] font-[Lato,sans-serif] min-h-[280px]">
+              <div className="bg-[#1a1d21] rounded-lg overflow-hidden text-[13px] font-[Lato,sans-serif] min-h-[200px]">
                 {/* Slack message header */}
                 <div className="flex items-start gap-2 p-3 pb-0">
-                  <div className="w-9 h-9 rounded bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center text-white font-bold text-sm flex-shrink-0">
-                    E
+                  <div className="w-9 h-9 rounded bg-gradient-to-br from-indigo-500 to-cyan-500 flex items-center justify-center text-lg flex-shrink-0">
+                    🤖
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-white">Error Monitor</span>
+                      <span className="font-bold text-white">Error Monitoring Agent</span>
                       <span className="text-[11px] text-gray-500">APP</span>
                       <span className="text-[11px] text-gray-500">12:34 PM</span>
                     </div>
@@ -1133,7 +1110,7 @@ function AlertPreviewData({ data }: { data: Record<string, unknown> }) {
                 <LinearIcon className="h-4 w-4" />
                 Linear Issue
               </h5>
-              <div className="bg-white dark:bg-[#1f2023] rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden text-[13px] min-h-[280px]">
+              <div className="bg-white dark:bg-[#1f2023] rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden text-[13px] min-h-[200px]">
                 {/* Linear issue header */}
                 <div className="p-4 border-b border-gray-100 dark:border-gray-700">
                   <div className="flex items-center gap-2 mb-2">

@@ -34,6 +34,7 @@ CLOSED_STATES = [
 class ErrorAnalysis(BaseModel):
     """LLM output for error analysis."""
     severity: str = Field(description="Severity level: S1 (Critical), S2 (High), S3 (Medium), S4 (Low)")
+    title: str = Field(description="Short actionable title (5-10 words) for tickets/alerts, e.g. 'Google Drive rate limits exceeded' or 'Database connection pool exhausted'")
     root_cause: str = Field(description="Brief explanation of the likely root cause")
     impact: str = Field(description="Description of the impact on users/system")
     suggested_action: str = Field(description="Recommended next steps to resolve")
@@ -178,6 +179,12 @@ Severity Guidelines (be conservative - most errors should be S3 or S4):
 - **S3 (Medium)**: Feature degraded, limited user impact (<10% users), workaround available
 - **S4 (Low)**: Minor issue, cosmetic, no immediate action required, single user affected
 
+Title Guidelines:
+- Create a short, actionable title (5-10 words) suitable for tickets and alerts
+- Focus on WHAT is happening, not the technical error class
+- Good: "Google Drive rate limits exceeded", "Database connection pool exhausted", "OAuth tokens expired for user integrations"
+- Bad: "HttpError 429", "OperationalError", "Exception in sync_worker"
+
 Consider:
 - Number of organizations affected
 - Whether there are existing tickets (might be known issue)
@@ -198,7 +205,7 @@ Consider:
 **Context:**
 {context}
 
-Determine severity, root cause, impact, and suggested action.""")
+Determine severity, create an actionable title, identify root cause, assess impact, and suggest action.""")
         ])
         
         chain = prompt | self.llm | parser
@@ -214,17 +221,19 @@ Determine severity, root cause, impact, and suggested action.""")
         
         analysis = ErrorAnalysis(**result)
         
-        logger.info(f"Analysis for '{cluster.get('signature', '')[:50]}': {analysis.severity}")
+        logger.info(f"Analysis for '{cluster.get('signature', '')[:50]}': {analysis.severity} - {analysis.title}")
         
         return {
             "signature": cluster.get("signature", ""),
             "severity": analysis.severity,
+            "title": analysis.title,
             "root_cause": analysis.root_cause,
             "impact": analysis.impact,
             "suggested_action": analysis.suggested_action,
             "reasoning": analysis.reasoning,
             "error_count": cluster.get("error_count", 1),
             "affected_orgs": cluster.get("affected_orgs", []),
+            "modules": cluster.get("modules", []),
         }
     
     def _fallback_analysis(
@@ -236,22 +245,53 @@ Determine severity, root cause, impact, and suggested action.""")
         signature = cluster.get("signature", "").lower()
         error_count = cluster.get("error_count", 1)
         affected_orgs = cluster.get("affected_orgs", [])
+        modules = cluster.get("modules", [])
         
-        # Determine severity based on heuristics
+        # Determine severity and generate title based on heuristics
         if any(word in signature for word in ["500", "502", "503", "outage", "down"]):
             severity = "S2"
+            title = "Service errors indicating degradation"
             root_cause = "Server error indicating service degradation"
         elif any(word in signature for word in ["401", "403", "auth", "unauthorized"]):
             severity = "S3"
+            if "oauth" in signature or "token" in signature or "refresh" in signature:
+                title = "OAuth tokens expired - users need to reconnect"
+            else:
+                title = "Authentication failures with external service"
             root_cause = "Authentication or authorization failure"
         elif any(word in signature for word in ["429", "rate limit", "throttl"]):
             severity = "S3"
+            if "google" in signature or "drive" in signature:
+                title = "Google Drive API rate limits exceeded"
+            elif "dropbox" in signature:
+                title = "Dropbox API rate limits exceeded"
+            elif "slack" in signature:
+                title = "Slack API rate limits exceeded"
+            else:
+                title = "External API rate limiting errors"
             root_cause = "Rate limiting from external service"
         elif any(word in signature for word in ["timeout", "connection"]):
             severity = "S3" if error_count > 5 else "S4"
+            if "database" in signature or "postgres" in signature or "pool" in signature:
+                title = "Database connection issues"
+            else:
+                title = "Network connectivity issues"
             root_cause = "Network or connection issues"
+        elif any(word in signature for word in ["pool", "exhaust"]):
+            severity = "S3"
+            title = "Database connection pool exhausted"
+            root_cause = "Connection pool exhausted under load"
+        elif any(word in signature for word in ["memory", "oom"]):
+            severity = "S2"
+            title = "Worker memory limit exceeded"
+            root_cause = "Out of memory during processing"
+        elif any(word in signature for word in ["pdf", "corrupt", "parse"]):
+            severity = "S4"
+            title = "Document processing failures"
+            root_cause = "Unable to process corrupted or malformed files"
         else:
             severity = "S4"
+            title = f"Errors in {modules[0] if modules else 'application'}"
             root_cause = "Unknown error - requires investigation"
         
         # Bump severity if many orgs affected
@@ -261,12 +301,14 @@ Determine severity, root cause, impact, and suggested action.""")
         return {
             "signature": cluster.get("signature", ""),
             "severity": severity,
+            "title": title,
             "root_cause": root_cause,
             "impact": f"Affecting {len(affected_orgs)} organization(s): {', '.join(affected_orgs[:3])}",
             "suggested_action": "Investigate error logs and implement appropriate fix",
             "reasoning": f"Fallback analysis based on error patterns. Error count: {error_count}, Orgs: {len(affected_orgs)}",
             "error_count": error_count,
             "affected_orgs": affected_orgs,
+            "modules": modules,
         }
     
     # =========================================================================
