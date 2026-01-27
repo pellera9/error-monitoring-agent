@@ -126,37 +126,209 @@ function RawErrorsData({ data }: { data: Record<string, unknown> }) {
     module: string
     function: string
     org_name: string
+    timestamp?: string
+    line?: number
   }>
+
+  const errorCount = errors.filter(e => e.level === 'ERROR').length
+  const warningCount = errors.filter(e => e.level === 'WARNING').length
+  const orgsAffected = (data.orgs_affected as string[]) || []
+
+  // Generate fake timestamps for demo
+  const getTimestamp = (idx: number) => {
+    const now = new Date()
+    now.setMinutes(now.getMinutes() - idx * 2)
+    return now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  }
+
+  const levelColors: Record<string, string> = {
+    ERROR: 'text-red-400',
+    WARNING: 'text-yellow-400',
+    INFO: 'text-blue-400',
+    DEBUG: 'text-gray-400',
+  }
+
+  const levelBgColors: Record<string, string> = {
+    ERROR: 'bg-red-500/20 border-red-500/30',
+    WARNING: 'bg-yellow-500/20 border-yellow-500/30',
+    INFO: 'bg-blue-500/20 border-blue-500/30',
+    DEBUG: 'bg-gray-500/20 border-gray-500/30',
+  }
   
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-4 text-sm">
-        <span><strong>{data.error_count as number}</strong> errors detected</span>
-        <span><strong>{(data.orgs_affected as string[])?.length || 0}</strong> organizations affected</span>
-      </div>
-      
-      <div className="space-y-2 max-h-64 overflow-y-auto">
-        {errors.slice(0, 5).map((error, idx) => (
-          <div key={error.id || idx} className="p-3 bg-muted/50 rounded-lg text-sm">
-            <div className="flex items-center gap-2 mb-1">
-              <Badge variant={error.level === 'ERROR' ? 'destructive' : 'secondary'}>
-                {error.level}
-              </Badge>
-              <span className="text-muted-foreground font-mono text-xs">
-                {error.module}.{error.function}
-              </span>
-            </div>
-            <p className="text-muted-foreground truncate">{error.message}</p>
-            <span className="text-xs text-muted-foreground">Org: {error.org_name}</span>
+      {/* Stats bar */}
+      <div className="flex items-center gap-3 p-3 bg-muted/30 rounded-lg">
+        <div className="flex items-center gap-6">
+          <div className="flex items-center gap-2">
+            <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+            <span className="text-sm font-medium">{errorCount} errors</span>
           </div>
-        ))}
-        {errors.length > 5 && (
-          <p className="text-sm text-muted-foreground text-center">
-            + {errors.length - 5} more errors
-          </p>
+          {warningCount > 0 && (
+            <div className="flex items-center gap-2">
+              <div className="w-2 h-2 rounded-full bg-yellow-500" />
+              <span className="text-sm font-medium">{warningCount} warnings</span>
+            </div>
+          )}
+          <div className="h-4 w-px bg-border" />
+          <span className="text-sm text-muted-foreground">
+            {orgsAffected.length} org{orgsAffected.length !== 1 ? 's' : ''} affected
+          </span>
+        </div>
+        <div className="ml-auto text-xs text-muted-foreground">
+          Last 5 minutes
+        </div>
+      </div>
+
+      {/* Log viewer style container */}
+      <div className="bg-[#0d1117] rounded-lg border border-[#30363d] overflow-hidden font-mono text-[12px]">
+        {/* Header bar */}
+        <div className="flex items-center gap-2 px-3 py-2 bg-[#161b22] border-b border-[#30363d] text-gray-400">
+          <TerminalIcon className="h-3.5 w-3.5" />
+          <span>Application Logs</span>
+          <span className="ml-auto text-[10px]">{errors.length} entries</span>
+        </div>
+
+        {/* Log entries */}
+        <div className="max-h-72 overflow-y-auto">
+          {errors.slice(0, 8).map((error, idx) => (
+            <div 
+              key={error.id || idx} 
+              className={cn(
+                "flex items-start gap-3 px-3 py-2 border-b border-[#21262d] hover:bg-[#161b22] transition-colors",
+                idx === 0 && "bg-[#161b22]"
+              )}
+            >
+              {/* Timestamp */}
+              <span className="text-gray-500 flex-shrink-0 tabular-nums">
+                {error.timestamp || getTimestamp(idx)}
+              </span>
+
+              {/* Level badge */}
+              <span className={cn(
+                "px-1.5 py-0.5 rounded text-[10px] font-semibold flex-shrink-0 border",
+                levelBgColors[error.level] || levelBgColors.ERROR
+              )}>
+                <span className={levelColors[error.level] || levelColors.ERROR}>
+                  {error.level}
+                </span>
+              </span>
+
+              {/* Content */}
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-0.5">
+                  <span className="text-cyan-400">{error.module}</span>
+                  <span className="text-gray-500">→</span>
+                  <span className="text-purple-400">{error.function}</span>
+                  {error.line && (
+                    <>
+                      <span className="text-gray-500">:</span>
+                      <span className="text-orange-400">{error.line}</span>
+                    </>
+                  )}
+                </div>
+                <p className="text-gray-300 truncate">{error.message}</p>
+                <div className="flex items-center gap-2 mt-1">
+                  <span className="text-[10px] px-1.5 py-0.5 bg-[#21262d] rounded text-gray-400">
+                    org:{error.org_name}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Footer */}
+        {errors.length > 8 && (
+          <div className="px-3 py-2 bg-[#161b22] border-t border-[#30363d] text-center text-gray-500">
+            + {errors.length - 8} more entries
+          </div>
         )}
       </div>
+
+      {/* Affected orgs breakdown */}
+      {orgsAffected.length > 0 && (
+        <div className="border border-border rounded-lg overflow-hidden">
+          <div className="flex items-center justify-between px-3 py-2 bg-muted/30 border-b border-border">
+            <div className="flex items-center gap-2">
+              <BuildingIcon className="h-4 w-4 text-muted-foreground" />
+              <span className="text-sm font-medium">Affected Organizations</span>
+            </div>
+            <span className="text-xs text-muted-foreground">{orgsAffected.length} total</span>
+          </div>
+          <div className="p-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {orgsAffected.slice(0, 6).map((org, idx) => {
+                // Count errors for this org
+                const orgErrorCount = errors.filter(e => e.org_name === org).length
+                const isHighImpact = orgErrorCount >= 3
+                
+                return (
+                  <div 
+                    key={idx}
+                    className={cn(
+                      "flex items-center justify-between px-3 py-2 rounded-md border",
+                      isHighImpact 
+                        ? "bg-red-500/10 border-red-500/30" 
+                        : "bg-muted/30 border-border"
+                    )}
+                  >
+                    <span className={cn(
+                      "text-sm font-medium truncate",
+                      isHighImpact && "text-red-400"
+                    )}>
+                      {org}
+                    </span>
+                    <span className={cn(
+                      "text-xs px-1.5 py-0.5 rounded-full ml-2 flex-shrink-0",
+                      isHighImpact 
+                        ? "bg-red-500/20 text-red-400" 
+                        : "bg-muted text-muted-foreground"
+                    )}>
+                      {orgErrorCount}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+            {orgsAffected.length > 6 && (
+              <p className="text-xs text-muted-foreground text-center mt-3">
+                + {orgsAffected.length - 6} more organizations
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
+  )
+}
+
+// Building icon component
+function BuildingIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="4" y="2" width="16" height="20" rx="2" ry="2" />
+      <path d="M9 22v-4h6v4" />
+      <path d="M8 6h.01" />
+      <path d="M16 6h.01" />
+      <path d="M12 6h.01" />
+      <path d="M12 10h.01" />
+      <path d="M12 14h.01" />
+      <path d="M16 10h.01" />
+      <path d="M16 14h.01" />
+      <path d="M8 10h.01" />
+      <path d="M8 14h.01" />
+    </svg>
+  )
+}
+
+// Terminal icon component
+function TerminalIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="4 17 10 11 4 5" />
+      <line x1="12" y1="19" x2="20" y2="19" />
+    </svg>
   )
 }
 
