@@ -1,6 +1,6 @@
 # Intelligent Error Monitoring Agent
 
-Build production-grade error monitoring with **semantic understanding**. This demo shows how [Airweave](https://airweave.ai) transforms raw errors into actionable insights by connecting your codebase, tickets, and documentation.
+Build production-grade error monitoring with **semantic understanding**. This project shows how [Airweave](https://airweave.ai) transforms raw errors into actionable insights by connecting your codebase, tickets, and Slack discussions.
 
 ## Why This Exists
 
@@ -16,169 +16,91 @@ This agent uses Airweave to automatically find that context and make intelligent
 ```
 Raw Errors → [Clustering] → [Context Search] → [Analysis] → Intelligent Alerts
                   │               │               │
-                  └── LLM groups  └── Airweave    └── Severity + status
+                  └── Groups      └── Airweave    └── Severity + status
                       similar         finds code,     determination with
-                      errors          tickets, docs   suppression logic
+                      errors          tickets, Slack  suppression logic
 ```
 
-**Key Features:**
-- **Multi-stage clustering** reduces 50 similar errors to 1 actionable alert
-- **Context enrichment** from your GitHub, Linear, Notion via Airweave
-- **Smart suppression** - NEW/REGRESSION alerts immediately, ONGOING only when critical
-- **Preview mode** - see exactly what would happen without real integrations
+*Example: 20 raw errors → 4 actionable clusters → 4 alerts (instead of 20)*
 
-## Getting Started
+---
 
-### 30-Second Demo (Sample Data)
+# Part 1: Interactive Demo
+
+The frontend provides a visual demonstration of how the error monitoring pipeline works. It's designed to showcase the tool's capabilities with sample data.
+
+## Quick Start (2 minutes)
 
 ```bash
 # Clone and setup
-git clone https://github.com/airweave-ai/error-monitoring-demo
-cd error-monitoring-demo
+git clone <repo-url>
+cd support-agent
 cp .env.example .env
 
-# Add your API keys to .env:
-# AIRWEAVE_API_KEY=your_key
-# AIRWEAVE_COLLECTION_ID=your_collection
-# ANTHROPIC_API_KEY=your_key (or OPENAI_API_KEY)
+# Optional: Add LLM key for smarter clustering (works without it too)
+# OPENAI_API_KEY=your_key  (or ANTHROPIC_API_KEY)
 
 # Start backend
-cd backend && python -m venv venv && source venv/bin/activate
+cd backend
+python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
 
 # Start frontend (new terminal)
-cd frontend && npm install && npm run dev
+cd frontend
+npm install && npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) and click **Run Demo**.
 
-### Connect Real Data Sources
+## What the Demo Shows
 
-The demo uses sample data by default. To connect real errors:
+The interactive visualization walks you through:
+
+1. **Raw Errors** - 20 sample production errors from a data sync platform
+2. **Semantic Clustering** - Errors grouped by root cause (rate limiting, DB issues, auth failures, etc.)
+3. **Context Search** - Related code, Linear tickets, and Slack threads found via Airweave
+4. **Severity Analysis** - S1-S4 classification with reasoning
+5. **Alert Preview** - What Slack messages and Linear issues would be created
+
+The demo uses:
+- **Sample data** by default (realistic errors from a SaaS platform)
+- **Mock search results** showing what Airweave would return
+- **Preview mode** for Linear/Slack (no actual tickets/messages created)
+
+---
+
+# Part 2: Production Setup
+
+To use this as an actual error monitoring agent for your application:
+
+## Step 1: Connect Your Error Source
+
+Replace sample data with real errors from your monitoring stack.
+
+### Option A: Sentry
 
 ```bash
-# Sentry
 DATA_SOURCE=sentry
 SENTRY_AUTH_TOKEN=your_token
 SENTRY_ORG_SLUG=your_org
-
-# Or Azure Log Analytics
-DATA_SOURCE=azure
-AZURE_LOG_ANALYTICS_WORKSPACE_ID=...
+SENTRY_PROJECT_SLUG=your_project  # Optional: filter to specific project
 ```
 
-See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for all options.
-
-### Enable Real Integrations
-
-By default, Linear and Slack show **previews** of what would be created:
+### Option B: Azure Log Analytics
 
 ```bash
-# Enable real Linear tickets
-LINEAR_ENABLED=true
-LINEAR_API_KEY=your_key
-LINEAR_TEAM_ID=your_team
-
-# Enable real Slack alerts
-SLACK_ENABLED=true
-SLACK_BOT_TOKEN=xoxb-your-token
-SLACK_CHANNEL_ID=C...
+DATA_SOURCE=azure
+AZURE_TENANT_ID=your_tenant
+AZURE_CLIENT_ID=your_client
+AZURE_CLIENT_SECRET=your_secret
+AZURE_LOG_ANALYTICS_WORKSPACE_ID=your_workspace_id
 ```
 
-## How It Works
+### Option C: Custom Source
 
-### 1. Multi-Stage Clustering
+Create `backend/sources/your_source.py`:
 
-Errors are grouped in 3 stages to reduce LLM costs while catching semantic similarity:
-
-| Stage | Method | Example |
-|-------|--------|---------|
-| 1. Strict | module+function+line | Exact same error location |
-| 2. Regex | error_type+module | All HTTP 429s in sync_worker |
-| 3. LLM | Semantic similarity | "Rate limit" + "Too many requests" |
-
-### 2. Context from Airweave
-
-Each error cluster is enriched with relevant context:
-
-```python
-# What Airweave searches for:
-code_snippets = airweave.search_code("timeout sync_worker process_batch")
-related_tickets = airweave.search_tickets("timeout in batch processing")
-documentation = airweave.search_docs("sync worker troubleshooting")
-```
-
-This is what makes the agent "intelligent" - it understands your codebase.
-
-### 3. Status Determination
-
-| Status | Meaning | Action |
-|--------|---------|--------|
-| `NEW` | First occurrence | Create ticket + Alert |
-| `REGRESSION` | Was fixed, came back | Reopen ticket + Alert |
-| `ONGOING` | Known issue | Comment on ticket (suppressed) |
-
-### 4. Smart Suppression
-
-Not every error needs an alert:
-
-- ✅ `NEW` or `REGRESSION` → Always alert
-- ✅ `S1`/`S2` severity → Always alert (override suppression)
-- ❌ `ONGOING` with open ticket → Suppress (don't spam)
-- ❌ Muted signatures → Suppress
-- ❌ Alerted within 24h → Suppress
-
-## Project Structure
-
-```
-├── backend/
-│   ├── main.py              # FastAPI + WebSocket
-│   ├── config.py            # Configuration management
-│   ├── state.py             # JSON-based state storage
-│   ├── schemas.py           # Pydantic data models
-│   ├── sources/             # Data sources (sample, azure, sentry)
-│   ├── clients/             # External APIs (airweave, linear, slack)
-│   └── pipeline/            # Processing stages
-│       ├── clustering.py    # Multi-stage clustering
-│       ├── enrichment.py    # Airweave context search
-│       ├── analysis.py      # Severity + status
-│       ├── semantic_matcher.py # Ticket/mute matching
-│       └── actions.py       # Execute integrations
-├── frontend/                # React visualization
-├── docs/
-│   ├── CONFIGURATION.md     # All config options
-│   └── ARCHITECTURE.md      # Deep dive
-└── .env.example
-```
-
-## API Reference
-
-### REST Endpoints
-
-| Endpoint | Description |
-|----------|-------------|
-| `GET /api/config` | Configuration status |
-| `GET /api/state` | State storage stats |
-| `GET /api/samples` | Sample error data |
-| `POST /api/mute` | Mute an error signature |
-| `DELETE /api/mute/{sig}` | Unmute |
-
-### WebSocket
-
-Connect to `/ws` for real-time pipeline updates:
-
-```javascript
-const ws = new WebSocket('ws://localhost:8000/ws');
-ws.send(JSON.stringify({ action: 'run_pipeline' }));
-ws.onmessage = (e) => console.log(JSON.parse(e.data));
-```
-
-## Customization
-
-### Adding a New Data Source
-
-1. Create `backend/sources/your_source.py`:
 ```python
 from sources.base import DataSource
 
@@ -188,21 +110,214 @@ class YourSource(DataSource):
         return "Your Source"
     
     async def fetch_errors(self, window_minutes=30, limit=100):
-        # Fetch and normalize errors
+        # Fetch from your API and normalize to RawError format
         return [RawError(...) for error in your_api.get_errors()]
 ```
 
-2. Register in `sources/__init__.py`
+## Step 2: Connect Airweave for Context Search
 
-### Modifying Severity Logic
+This is where the magic happens - Airweave searches your GitHub code, Linear tickets, and Slack threads.
 
-Edit `pipeline/analysis.py` - the `analyze` method uses an LLM prompt that you can customize.
+```bash
+AIRWEAVE_API_KEY=your_key
+AIRWEAVE_COLLECTION_ID=your_collection
+AIRWEAVE_API_URL=https://api.airweave.ai  # or self-hosted
+```
 
-### Adding New Integrations
+**Set up your Airweave collection:**
+1. Create a collection at [airweave.ai](https://airweave.ai)
+2. Connect your sources (GitHub, Linear, Slack)
+3. Wait for initial sync to complete
 
-Follow the pattern in `clients/` - each client has a preview fallback when not configured.
+Now when errors occur, the agent will find relevant context from your actual codebase and history.
 
-## Learn More
+## Step 3: Enable Real Integrations
+
+### Linear (Ticket Creation)
+
+```bash
+LINEAR_ENABLED=true
+LINEAR_API_KEY=lin_api_...
+LINEAR_TEAM_ID=your_team_uuid
+LINEAR_DEFAULT_LABEL_IDS=label1,label2  # Optional
+```
+
+### Slack (Alert Notifications)
+
+```bash
+SLACK_ENABLED=true
+SLACK_BOT_TOKEN=xoxb-your-token
+SLACK_CHANNEL_ID=C0123456789
+```
+
+## Step 4: Run in Production
+
+### As a Scheduled Job (Recommended)
+
+Run the pipeline on a schedule (e.g., every 5 minutes):
+
+```python
+# run_monitoring.py
+import asyncio
+from main import run_pipeline, PipelineConfig
+
+async def main():
+    config = PipelineConfig(use_sample_data=False)  # Use real data source
+    # Runs the full pipeline: fetch → cluster → search → analyze → alert
+    result = await run_pipeline(config)
+    print(f"Pipeline completed: {result.status}")
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+```bash
+# Cron (every 5 minutes)
+*/5 * * * * cd /path/to/backend && source venv/bin/activate && python run_monitoring.py
+
+# Or use a scheduler like APScheduler, Celery, etc.
+```
+
+### As an API Service
+
+Run the FastAPI server and trigger via API:
+
+```bash
+uvicorn main:app --host 0.0.0.0 --port 8000
+
+# Trigger pipeline
+curl -X POST http://localhost:8000/api/run
+```
+
+---
+
+# How It Works
+
+## Multi-Stage Clustering
+
+Errors are grouped by semantic similarity to reduce alert noise:
+
+| Stage | Method | Example |
+|-------|--------|---------|
+| 1. Error Type | HTTP code, exception class | All 429 rate limit errors together |
+| 2. Merge | Combine similar clusters | Auth errors from different services |
+| 3. LLM (optional) | Semantic similarity | "Rate limit" + "Too many requests" |
+
+## Smart Suppression
+
+Not every error needs an alert:
+
+| Status | Meaning | Action |
+|--------|---------|--------|
+| `NEW` | First occurrence | Create ticket + Alert |
+| `REGRESSION` | Was fixed, came back | Reopen ticket + Alert |
+| `ONGOING` | Known issue | Comment on ticket (suppressed) |
+
+- ✅ `NEW` or `REGRESSION` → Always alert
+- ✅ `S1`/`S2` severity → Always alert (override suppression)
+- ❌ `ONGOING` with open ticket → Suppress (don't spam)
+- ❌ Muted signatures → Suppress
+- ❌ Alerted within 24h → Suppress
+
+## Context Enrichment via Airweave
+
+Each error cluster is enriched with relevant context from your connected sources:
+
+```python
+# The agent searches your Airweave collection for each error cluster
+from airweave import AirweaveSDK
+
+client = AirweaveSDK(api_key=AIRWEAVE_API_KEY)
+
+# Search with optional source filtering
+results = client.search.search(
+    collection_id=COLLECTION_ID,
+    query="timeout in sync_worker batch processing",
+    source_name="github",  # Filter to specific source (github, linear, slack)
+    limit=5
+)
+```
+
+The agent automatically searches for:
+- **GitHub**: Related code files and functions
+- **Linear**: Existing tickets about similar issues  
+- **Slack**: Past discussions and incident threads
+
+This context informs severity analysis and helps engineers understand the issue immediately.
+
+---
+
+# Project Structure
+
+```
+├── backend/
+│   ├── main.py              # FastAPI + WebSocket + Pipeline orchestration
+│   ├── config.py            # Configuration management
+│   ├── state.py             # JSON-based state storage (signatures, mutes)
+│   ├── schemas.py           # Pydantic data models
+│   ├── samples/             # Sample error data for demo
+│   ├── sources/             # Data sources (sample, sentry, azure)
+│   ├── clients/             # External APIs (airweave, linear, slack)
+│   └── pipeline/
+│       ├── clustering.py    # Error type clustering
+│       ├── search.py        # Airweave context search
+│       ├── analysis.py      # Severity + status determination
+│       └── actions.py       # Linear/Slack integrations
+├── frontend/                # React demo visualization (not needed for production)
+│   ├── src/
+│   │   ├── App.tsx          # Main app with WebSocket connection
+│   │   └── components/      # Pipeline visualization components
+├── docs/
+│   ├── CONFIGURATION.md     # All configuration options
+│   └── ARCHITECTURE.md      # Technical deep dive
+└── .env.example             # All available environment variables
+```
+
+---
+
+# API Reference
+
+## REST Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/config` | GET | Current configuration status |
+| `/api/state` | GET | State storage statistics |
+| `/api/samples` | GET | Sample error data |
+| `/api/run` | POST | Trigger pipeline run |
+| `/api/mute` | POST | Mute an error signature |
+| `/api/mute/{sig}` | DELETE | Unmute a signature |
+
+## WebSocket
+
+Connect to `/ws` for real-time pipeline updates (used by the frontend demo):
+
+```javascript
+const ws = new WebSocket('ws://localhost:8000/ws');
+ws.send(JSON.stringify({ action: 'run_pipeline' }));
+ws.onmessage = (e) => {
+  const event = JSON.parse(e.data);
+  // Events: step_started, step_data_ready, step_completed, pipeline_completed
+};
+```
+
+---
+
+# Configuration Reference
+
+See [.env.example](.env.example) for all options. Key settings:
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `DATA_SOURCE` | Error source: `sample`, `sentry`, `azure` | `sample` |
+| `AIRWEAVE_API_KEY` | Airweave API key for context search | - |
+| `OPENAI_API_KEY` | OpenAI key for LLM clustering/analysis | - |
+| `LINEAR_ENABLED` | Enable real Linear ticket creation | `false` |
+| `SLACK_ENABLED` | Enable real Slack notifications | `false` |
+
+---
+
+# Learn More
 
 - [Airweave Documentation](https://docs.airweave.ai)
 - [Configuration Guide](docs/CONFIGURATION.md)
