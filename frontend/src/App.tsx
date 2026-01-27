@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
-import { Play, RefreshCw, Settings, ExternalLink } from 'lucide-react'
+import { Play, RefreshCw, ExternalLink } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { PipelineVisualizer } from '@/components/pipeline-visualizer'
@@ -160,7 +160,7 @@ function App() {
           <div>
             <h2 className="text-2xl font-semibold mb-1">Pipeline Visualization</h2>
             <p className="text-muted-foreground">
-              Watch errors flow through semantic clustering, context search, and severity analysis
+              Watch raw errors transform into actionable, context-rich alerts
             </p>
           </div>
 
@@ -194,19 +194,19 @@ function App() {
         {!pipelineState && (
           <div className="mt-12 grid md:grid-cols-3 gap-6">
             <InfoCard
-              title="Multi-Stage Clustering"
-              description="Strict + regex + LLM clustering reduces noise. 50 similar errors → 1 actionable alert."
-              icon="🔗"
+              title="Reduce Alert Noise"
+              description="Semantic clustering groups similar errors by root cause. Get one actionable alert instead of dozens of duplicates."
+              icon="🎯"
             />
             <InfoCard
-              title="Context Enrichment"
-              description="Airweave searches your GitHub, Linear, and Notion to provide rich context for each error."
+              title="Instant Context"
+              description="Airweave automatically finds related code, tickets, and Slack threads so you understand the issue immediately."
               icon="🔍"
             />
             <InfoCard
-              title="Smart Suppression"
-              description="NEW/REGRESSION alerts immediately. ONGOING errors are suppressed unless critical (S1/S2)."
-              icon="📊"
+              title="Smart Prioritization"
+              description="Critical and regression issues alert immediately. Known issues are tracked without flooding your channels."
+              icon="⚡"
             />
           </div>
         )}
@@ -214,11 +214,10 @@ function App() {
         {/* Preview mode notice */}
         {!pipelineState && config?.integrations && (
           (config.integrations.linear?.mode === 'preview' || config.integrations.slack?.mode === 'preview') && (
-            <div className="mt-6 p-4 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950">
-              <p className="text-sm text-amber-800 dark:text-amber-200">
-                <strong>Preview Mode:</strong> Linear and Slack integrations show what would be created without actually calling the APIs.
-                {' '}Set <code className="bg-amber-100 dark:bg-amber-900 px-1 rounded">LINEAR_ENABLED=true</code> or 
-                {' '}<code className="bg-amber-100 dark:bg-amber-900 px-1 rounded">SLACK_ENABLED=true</code> to enable real integrations.
+            <div className="mt-6 p-4 rounded-lg border border-border bg-muted/50">
+              <p className="text-sm text-muted-foreground">
+                <strong className="text-foreground">Demo Mode:</strong> Showing preview of what would be sent to Linear and Slack. 
+                Configure API keys to enable real integrations.
               </p>
             </div>
           )
@@ -229,14 +228,14 @@ function App() {
       <footer className="border-t border-border mt-auto">
         <div className="container mx-auto px-6 py-4">
           <div className="flex items-center justify-between text-sm text-muted-foreground">
-            <span>Error Monitoring Agent Demo</span>
+            <span>Built with Airweave</span>
             <a 
               href="https://airweave.ai" 
               target="_blank" 
               rel="noopener noreferrer"
               className="flex items-center gap-1 hover:text-foreground transition-colors"
             >
-              Learn more about Airweave
+              airweave.ai
               <ExternalLink className="h-3 w-3" />
             </a>
           </div>

@@ -71,9 +71,12 @@ export function PipelineVisualizer({ state }: PipelineVisualizerProps) {
 
   if (!state) {
     return (
-      <div className="flex flex-col items-center justify-center h-64 text-muted-foreground">
-        <p className="text-lg">No pipeline running</p>
-        <p className="text-sm">Click "Run Demo" to start the error monitoring pipeline</p>
+      <div className="flex flex-col items-center justify-center h-64 text-center">
+        <div className="text-4xl mb-4">🔬</div>
+        <p className="text-lg font-medium text-foreground mb-2">Ready to analyze errors</p>
+        <p className="text-sm text-muted-foreground max-w-md">
+          The demo will process 20 sample errors through clustering, context search, and severity analysis.
+        </p>
       </div>
     )
   }
