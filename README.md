@@ -2,7 +2,7 @@
 
 Build production-grade error monitoring with **semantic understanding**. This project shows how [Airweave](https://airweave.ai) transforms raw errors into actionable insights by connecting your codebase, tickets, and Slack discussions.
 
-> **Background:** This is based on our internal agent "Donke" that handles ~40,000 Airweave queries/month. Read more about [how we use Airweave to improve Airweave](https://airweave.ai/blog/how-we-use-airweave-to-improve-airweave).
+> **Background:** This project is based on our internal agent "Donke" that handles ~40,000 Airweave queries/month. Read more about [how we use Airweave to improve Airweave](https://airweave.ai/blog/how-we-use-airweave-to-improve-airweave).
 
 <video width="100%" src="https://github.com/user-attachments/assets/4756ef10-8a8a-440f-a397-609e8afb3e44" controls></video>
 
