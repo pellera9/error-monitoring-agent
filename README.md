@@ -2,7 +2,7 @@
 
 Build production-grade error monitoring with **semantic understanding**. This project shows how [Airweave](https://airweave.ai) transforms raw errors into actionable insights by connecting your codebase, tickets, and Slack discussions.
 
-<video width="100%" src="https://github.com/user-attachments/assets/REPLACE_WITH_ACTUAL_URL" controls></video>
+<video width="100%" src="https://github.com/user-attachments/assets/4756ef10-8a8a-440f-a397-609e8afb3e44" controls></video>
 
 ## Why This Exists
 
