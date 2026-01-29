@@ -202,8 +202,13 @@ Response:
     "model": "claude-sonnet-4-20250514"
   },
   "data_source": {
-    "active": "Sample Data",
-    "type": "sample"
+    "type": "sample",
+    "available": {
+      "sample": true,
+      "azure": false,
+      "sentry": false,
+      "datadog": false
+    }
   },
   "integrations": {
     "linear": {

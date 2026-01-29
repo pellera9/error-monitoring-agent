@@ -39,21 +39,19 @@ All sources output standardized `RawError` objects.
 Groups similar errors to reduce alert noise. Uses a 3-stage approach:
 
 ```
-Stage 1: Strict Clustering
-  ├── Group by exact module+function+line
-  └── Fast, no LLM needed
+Stage 1: Error Type Clustering
+  ├── Group by semantic error type (rate limit, auth, database, etc.)
+  └── Fast regex-based pattern matching, no LLM needed
 
-Stage 2: Regex Clustering
-  ├── Group by error_type+module+function
-  └── Catches HTTP 429s, Timeouts, etc.
-
-Stage 3: LLM Semantic Clustering
+Stage 2: LLM Semantic Clustering
   ├── Use LLM to find semantically similar errors
   └── Catches "same issue, different wording"
 
-Stage 4: Cluster Merging (Optional)
-  └── Merge clusters that are actually the same issue
+Stage 3: Cluster Merging (Optional)
+  └── LLM merges clusters that are actually the same issue
 ```
+
+*Note: The clustering prioritizes semantic grouping (e.g., "all rate limit errors together") over strict location-based grouping for more intuitive results.*
 
 **Example:**
 ```
@@ -229,8 +227,8 @@ ws.onmessage = (event) => {
 ### Why Multi-Stage Clustering?
 
 LLM calls are expensive and slow. The multi-stage approach:
-1. Uses fast regex/exact matching first
-2. Only uses LLM for remaining ambiguous cases
+1. Uses fast regex-based error type matching first
+2. Only uses LLM for remaining ambiguous cases and cluster merging
 3. Reduces LLM calls by 60-80% in typical workloads
 
 ### Why JSON for State?
