@@ -2,6 +2,8 @@
 
 Build production-grade error monitoring with **semantic understanding**. This project shows how [Airweave](https://airweave.ai) transforms raw errors into actionable insights by connecting your codebase, tickets, and Slack discussions.
 
+<video width="100%" src="https://github.com/user-attachments/assets/REPLACE_WITH_ACTUAL_URL" controls></video>
+
 ## Why This Exists
 
 Error monitoring tools give you alerts. What you actually need is **context**:
